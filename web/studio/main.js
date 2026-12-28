@@ -1,19 +1,24 @@
 import './style.css';
+import './auth.css';
+import {authMarkup,mountAuthScreens} from './auth-screens.js';
 import './refinement.js';
 import { mountWorkspace } from './workspace.js';
 import {compileAI,waitJob,mountProviderPanel} from './multi.js';
 import {createAccountClient} from './account.js';
 import {newProof,redirectGoogle,takeGoogleReturn} from './google.js';
+import {native,vault,nativeApp,nativeEndpoint,nativeReturn} from './native.js';
+import {mountUpdates} from './updates.js';
+import {mountScreenCapture} from './screen-capture.js';
+import {saveVideoToGallery} from './native-media.js';
 let googleReturn,googleReturnError;
 try{googleReturn=takeGoogleReturn()}catch(e){googleReturnError=e.message}
-let aiRequest;
+let aiRequest, productionPanel;
 import {subtitles} from './subtitles.js';
 import { assisted, phonePilot, PHONE_TITLE, PHONE_SCRIPT } from './assisted.js';
 import { request as localRequest, connect as localConnect, generate as codexGenerate } from './codex.js';
 import deepSignal from './deep-signal.json';
-import { fiction, research, sourceURL, validateBoard } from './story.js';
-import { createComposite } from './composite.js';
-import { tryPreview, tryPreviewDraw, previewStatus, PREVIEW_UNAVAILABLE } from './preview-state.js';
+import { fiction, research, sourceURL, validateBoard, worldFor, WORLDS } from './story.js';
+// Private renderer and production panel are authenticated dynamic imports.
 
 const get = id => document.getElementById(id);
 const form = get('form');
@@ -27,7 +32,30 @@ const sceneSelect = get('scene');
 const progress = get('progress');
 const cancel = get('cancel');
 
-let board, composite, imported = false, active, movieURL, subtitleURL;
+let board, composite, imported = false, active, movieURL, subtitleURL, movieBlob;
+let previewRevision=0, sessionRevision=0;
+const signedIn=()=>document.body.dataset.account==='signed-in';
+function disposePreview(){previewRevision++;const previous=composite;composite=undefined;try{previous?.dispose();}catch(error){console.warn('Preview cleanup:',error?.name||'Error');}}
+async function preparePreview({economical=false}={}){
+  if(!signedIn()||!board)return false;
+  const generation=++previewRevision,current=board,session=sessionRevision;
+  document.body.dataset.previewState='loading';
+  try{
+    const {createComposite}=await import('./composite.js');
+    if(!signedIn()||session!==sessionRevision||generation!==previewRevision||current!==board)return false;
+    composite?.dispose();composite=undefined;
+    composite=createComposite(preview,current,360,640,{economical});
+    try{renderThumbnails();}catch(error){console.warn('Miniaturas:',error.message);}
+    updateCues();document.body.dataset.previewState='ready';return true;
+  }catch(error){if(signedIn()&&generation===previewRevision&&session===sessionRevision){document.body.dataset.previewState='failed';status('Prévia indisponível: '+error.message);}return false;}
+}
+function enterStudio(){
+  if(!signedIn())return;
+  if(!board){try{get('script').value=PHONE_SCRIPT;setBoard(phonePilot());imported=true;get('clear').disabled=false;}catch(error){status('Estúdio indisponível: '+error.message);}}
+  else if(!composite&&!active)void preparePreview();
+}
+const gallery=document.createElement('button');gallery.type='button';gallery.textContent='Salvar MP4 na galeria';gallery.hidden=true;download.after(gallery);
+gallery.onclick=async()=>{if(!movieBlob||active||document.body.dataset.account!=='signed-in')return;const controller=new AbortController();active=controller;setBusy(true);gallery.disabled=true;try{await saveVideoToGallery(movieBlob,download.download,n=>status('Gravando na galeria',n),controller.signal);status('Vídeo salvo na galeria do Android.')}catch(e){status(e.message)}finally{active=undefined;setBusy(false);gallery.disabled=false;}};
 
 function status(message, amount) {
   get('status').textContent = message;
@@ -36,6 +64,7 @@ function status(message, amount) {
 }
 
 function clearMovie() {
+  movieBlob=undefined;gallery.hidden=true;
   if(subtitleURL){URL.revokeObjectURL(subtitleURL);subtitleURL=undefined;get('subtitles').hidden=true;get('subtitles').removeAttribute('href');}
   if (!movieURL) return;
   player.pause();
@@ -51,7 +80,7 @@ function clearMovie() {
 
 const workspace = mountWorkspace({
   create(topic, options = {}) {
-    if (active) return false;
+    if (active||document.body.dataset.account!=='signed-in') return false;
     theme.value = topic;
     const canUseAI = document.body.dataset.account === 'signed-in';
     const method = options.method;
@@ -63,6 +92,7 @@ const workspace = mountWorkspace({
     status('Ideia pronta. Gere o roteiro para atualizar a prévia.');
     return true;
   },
+  studioTab(){enterStudio();},
   projectTab() {
     if (document.body.dataset.account === 'signed-in') document.querySelector('[data-load]')?.click();
   },
@@ -116,7 +146,7 @@ previewPlay.onclick = () => {
     if (active || !composite || document.querySelector('.studio').hidden) return stopPreview();
     get('phase').value = String(Math.min(100, Math.max(0, (now - previewStarted) / 25)));
     drawScene();
-    if (!composite || Number(get('phase').value) >= 100) stopPreview();
+    if (Number(get('phase').value) >= 100) stopPreview();
     else previewFrame = requestAnimationFrame(tick);
   };
   previewFrame = requestAnimationFrame(tick);
@@ -181,47 +211,26 @@ timelineSeek.addEventListener('input',()=>{
 });
 
 function drawScene() {
-  if (!board) return;
-  if (!composite) { syncTimeline(); return; }
+  if (!composite) return;
   const index = Number(sceneSelect.value);
   const scene = board.scenes[index];
   const cue=Number(get('cue').value)||0;
   const phase=Number(get('phase').value)/100;
-  if (!tryPreviewDraw(() => composite.draw(scene.action, .8 + index * 3 + phase*3, phase, scene.lines[cue], index===0,phase,scene.blocking?.[cue],phase))) {
-    disablePreview();
-    status(PREVIEW_UNAVAILABLE);
-  }
+  composite.draw(scene.action, .8 + index * 3 + phase*3, phase, scene.lines[cue], index===0,phase,scene.blocking?.[cue],phase);
   syncTimeline();
 }
 
 function updateCues(){
+  if(!board||!signedIn())return;
   stopPreview();
   const scene=board.scenes[Number(sceneSelect.value)];
   get('cue').replaceChildren(...scene.lines.map((line,i)=>new Option((i+1)+'. '+line.slice(0,70),i)));
   updateSequence();
   drawScene();
 }
-function disablePreview() {
-  const failed = composite;
-  composite = undefined;
-  stopPreview();
-  try { failed?.dispose(); } catch (error) { console.warn('Liberação da prévia:', error?.name || 'Error'); }
-  get('preview-unavailable').hidden = false;
-  previewPlay.disabled = true;
-  get('cover').disabled = true;
-  get('current-thumb').hidden = true;
-}
-function rebuildPreview(economical=false) {
-  composite = tryPreview(() => createComposite(preview, board, 360, 640, { economical }));
-  get('preview-unavailable').hidden = Boolean(composite);
-  previewPlay.disabled = Boolean(active) || !composite;
-  get('cover').disabled = !composite;
-  if (composite) {
-    if (!tryPreviewDraw(renderThumbnails)) disablePreview();
-  }
-}
-
 function setBoard(next) {
+  if(!signedIn())throw Error('Entre na conta para abrir um storyboard.');
+  disposePreview();
   const thumbnail=get('current-thumb'); thumbnail.hidden=true; thumbnail.getContext('2d').clearRect(0,0,thumbnail.width,thumbnail.height);
   clearMovie();
   board = next;
@@ -241,10 +250,8 @@ function setBoard(next) {
     link.rel = 'noopener noreferrer';
     source.append(link);
   }
-  composite?.dispose();
-  composite = undefined;
-  rebuildPreview();
   updateCues();
+  if(!active)void preparePreview();
   get('publish-title').value=board.title;
   get('publish-description').value=board.scenes[0].lines.join(' ');
   get('publish-tags').value=board.kind==='fiction'?'#ficcao #animacao #historia':'#educacao #animacao';
@@ -252,7 +259,7 @@ function setBoard(next) {
 
 function setBusy(busy) {
   if (busy) stopPreview();
-  previewPlay.disabled = busy || !composite;
+  previewPlay.disabled = busy;
   timelineSeek.disabled = busy;
   get('scene-prev').disabled=busy||Number(sceneSelect.value)<=0;
   get('scene-next').disabled=busy||Number(sceneSelect.value)>=sequence.children.length-1;
@@ -265,11 +272,12 @@ function setBusy(busy) {
 async function fromTopic(signal) {
   if(kind.value==='multi'){
     if(!aiRequest)throw Error('Backend privado indisponível.');
-    const job=await waitJob(aiRequest,{provider:'multi',mode:get('multi-mode').value,theme:theme.value,duration:Number(get('duration').value)||75},status,signal);
-    return compileAI(job.result);
+    const job=await waitJob(aiRequest,{provider:'multi',contract:'cinema-v2',mode:get('multi-mode').value,theme:theme.value,duration:Number(get('duration').value)||75},status,signal);
+    return compileAI(job.result,{world:get('world-style').value,theme:theme.value});
   }
   if(kind.value==='assisted'){
-    const result=assisted(theme.value,get('script').value,{duration:Number(get('duration').value)||undefined});
+    const selected=get('world-style').value;
+    const result=assisted(theme.value,get('script').value,{duration:Number(get('duration').value)||undefined,world:WORLDS.includes(selected)?selected:worldFor(theme.value),cinema:true});
     status(result.known+' de '+result.total+' falas com ação reconhecida; demais usam reação.');
     return result.board;
   }
@@ -285,11 +293,11 @@ async function fromTopic(signal) {
 }
 
 async function run(exportMovie) {
+  if(document.body.dataset.account!=='signed-in')return;
   if (active || (!imported && !form.reportValidity())) return;
-  const controller = new AbortController();
+  const controller = new AbortController(), session=sessionRevision;
   active = controller;
   setBusy(true);
-  let releasedPreview=false;
   try {
     status('Montando storyboard');
     if (!imported) {
@@ -302,21 +310,21 @@ async function run(exportMovie) {
     controller.signal.throwIfAborted();
     if (!exportMovie) {
       workspace.studioView('preview');
-      status(previewStatus(board.scenes.length, Boolean(composite)));
+      if(await preparePreview())status(`Prévia pronta · ${board.scenes.length} cenas`);
       return;
     }
-    // Fail before voice download or synthesis if even the economical 3D context is unavailable.
-    // Keep the validated storyboard for retry/editing; do not call the provider again.
-    if (!composite) rebuildPreview(true);
-    if (!composite) { status(PREVIEW_UNAVAILABLE); return; }
+    disposePreview();
     const { renderMovie } = await import('./export.js');
-    // Release preview WebGL context before allocating the export context.
-    composite?.dispose();composite=undefined;releasedPreview=true;
-    let srt;
-    const movie = await renderMovie(board, Number(get('size').value), status, controller.signal,{voiceId:get('voice').value,onTimeline:timeline=>{srt=subtitles(timeline);}});
+    controller.signal.throwIfAborted();
+    if(!signedIn()||session!==sessionRevision)throw Error('Sessão alterada.');
+    let srt;const voices=[];
+    const size=get('size').value, width=size==='720-cinema'?720:Number(size);
+    const movie = await renderMovie(board,width,status,controller.signal,{resourceProfile:size==='720-cinema'?'cinema-720':undefined,voiceId:get('voice').value,onVoice:v=>voices.push(v.voice),onTimeline:timeline=>{srt=subtitles(timeline);}});
     controller.signal.throwIfAborted();
     clearMovie();
+    movieBlob=movie;
     movieURL = URL.createObjectURL(movie);
+    if(native&&vault){try{gallery.hidden=!(await vault.capabilities()).gallery;}catch{gallery.hidden=true;}}
     if(srt){subtitleURL=URL.createObjectURL(new Blob([srt],{type:'text/plain;charset=utf-8'}));get('subtitles').href=subtitleURL;get('subtitles').hidden=false;}
     player.src = movieURL;
     download.href = movieURL;
@@ -325,12 +333,13 @@ async function run(exportMovie) {
     player.hidden = download.hidden = false;
     preview.hidden = get('scene-control').hidden = true;
     status('MP4 pronto para baixar.');
+    try{await productionPanel?.recordMovie({board,movie,srt,voices});}catch(error){console.warn('Coleção de episódios:',error.message);}
   } catch (error) {
     status(controller.signal.aborted ? 'Geração cancelada.' : error.message);
   } finally {
     active = undefined;
     setBusy(false);
-    if(releasedPreview&&!composite&&board){rebuildPreview(true);drawScene();}
+    if(signedIn()&&session===sessionRevision&&!composite&&board&&exportMovie)void preparePreview({economical:true});
   }
 }
 
@@ -339,9 +348,9 @@ form.addEventListener('submit', event => {
   run(true);
 });
 get('plan').addEventListener('click', () => { imported=false; run(false); });
-get('phone-pilot').addEventListener('click',()=>{if(active)return;theme.value=PHONE_TITLE;get('script').value=PHONE_SCRIPT;kind.value='assisted';get('assisted-input').hidden=false;get('multi-controls').hidden=true;get('duration').value='75';setBoard(phonePilot());imported=true;get('clear').disabled=false;status('Piloto de 75 segundos pronto para exportar.');});
+get('phone-pilot').addEventListener('click',()=>{if(active||!signedIn())return;theme.value=PHONE_TITLE;get('script').value=PHONE_SCRIPT;kind.value='assisted';get('assisted-input').hidden=false;get('multi-controls').hidden=true;get('duration').value='75';setBoard(phonePilot());imported=true;get('clear').disabled=false;status('Piloto de 75 segundos pronto para exportar.');});
 get('cinematic').addEventListener('click', () => {
-  if (active) return;
+  if (active||!signedIn()) return;
   try {
     setBoard(validateBoard(deepSignal));
     imported = true;
@@ -352,6 +361,7 @@ get('cinematic').addEventListener('click', () => {
   }
 });
 function useStoryboard(value) {
+  if(!signedIn())return;
   try {
     setBoard(validateBoard(JSON.parse(value)));
     imported = true;
@@ -397,7 +407,7 @@ async function loadModels() {
   status(Object.keys(result.models).length ? 'Selecione um modelo. O acesso será confirmado na geração.' : 'Nenhum modelo elegível listado.');
 }
 async function authAction(login) {
-  if (active) return;
+  if (active||!signedIn()) return;
   setBusy(true);
   cancel.hidden = true;
   try {
@@ -413,44 +423,39 @@ kind.addEventListener('change', () => {
   get('codex-controls').hidden = true;
   get('multi-controls').hidden = kind.value!=='multi';
   get('assisted-input').hidden = kind.value!=='assisted';
-  if(kind.value==='multi'){get('mode-hint').textContent='IA real no backend. Entre na sua conta e configure seus provedores antes de gerar.';return;}
+  if(kind.value==='multi'){get('mode-hint').textContent='IA real no backend. Configure os provedores; o ambiente selecionado orienta a direção visual.';return;}
   if(kind.value==='assisted'){get('mode-hint').textContent='Importação textual com ações reutilizáveis, sem IA externa.';return;}
   if (kind.value === 'codex') { get('mode-hint').textContent = 'O Codex dirige as cenas; o motor local renderiza o MP4.'; authAction(false); return; }
   get('mode-hint').textContent = kind.value === 'facts'
     ? 'Digite o título exato do artigo em português. O resumo vai para o storyboard editável.'
-    : 'Modelo narrativo de cinco cenas por ambiente. O tema define o título, mas as falas seguem um modelo editável.';
+    : 'Uma história em cinco cenas com imagens geradas em 3D.';
 });
 sceneSelect.addEventListener('change', updateCues);
 get('cue').addEventListener('change',drawScene);
 get('phase').addEventListener('input',drawScene);
-get('cover').onclick=()=>{if(!board||!composite)return;preview.toBlob(blob=>{if(blob)downloadFile(blob,'capa.png')},'image/png')};
+get('cover').onclick=()=>{if(!signedIn()||!board||!composite)return;preview.toBlob(blob=>{if(blob)downloadFile(blob,'capa.png')},'image/png')};
 function downloadFile(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
-get('metadata').onclick=()=>downloadFile(new Blob([JSON.stringify({title:get('publish-title').value,description:get('publish-description').value,hashtags:get('publish-tags').value,reviewSynthetic:get('synthetic').checked,voice:'Piper '+get('voice').value,voiceAttribution:get('voice').value==='pt_BR-edresson-low'?'Edresson TTS-Portuguese-Corpus · CC BY 4.0 · https://github.com/Edresson/TTS-Portuguese-Corpus':'Piper Faber · dataset CC0 (model card)'},null,2)],{type:'application/json'}),'publicacao.json');
+get('metadata').onclick=()=>downloadFile(new Blob([JSON.stringify({title:get('publish-title').value,description:get('publish-description').value,hashtags:get('publish-tags').value,reviewSynthetic:get('synthetic').checked,voice:get('voice').value,voiceAttribution:get('voice').value==='pt_BR-edresson-low'?'Edresson TTS-Portuguese-Corpus · CC BY 4.0 · https://github.com/Edresson/TTS-Portuguese-Corpus':get('voice').value==='piper-faber-2026'?'Piper Faber · Hi-Fi TTS, Cori Samuel, reader 92 · CC BY 4.0 · https://www.openslr.org/109/':get('voice').value==='pt_BR-faber-medium'?'Piper Faber histórico · gravações CC0, base Lessac':'Kokoro-82M · Apache-2.0 · https://huggingface.co/hexgrad/Kokoro-82M (Studio V2; contingência Piper Faber 2026, Hi-Fi TTS reader 92, CC BY 4.0)'},null,2)],{type:'application/json'}),'publicacao.json');
 cancel.addEventListener('click', () => active?.abort());
-try {
-  get('script').value=PHONE_SCRIPT;
-  setBoard(phonePilot());
-  imported=true;
-  get('clear').disabled=false;
-} catch (error) {
-  status(`Prévia 3D indisponível neste navegador. ${error.message}`);
-}
+// Cold start: no storyboard, canvas context, thumbnails, renderer or voice initialization.
+document.body.dataset.previewState='idle';
 
-const projectApi = import.meta.env.VITE_API_URL || location.origin;
+const projectApi = native?nativeEndpoint():(import.meta.env.VITE_API_URL || location.origin);
 try{
   const endpoint=new URL(projectApi,location.origin);
-  const client=createAccountClient(endpoint);
+  const client=createAccountClient(endpoint,fetch,vault);
   const library=document.createElement('section');
   library.id='project-panel';
   library.innerHTML='<h1 tabindex="-1">Meus projetos</h1><div class="project-items" data-project-list></div><p data-user>Entre na sua conta para salvar e abrir projetos.</p><button type="button" data-settings>Minha conta e provedores</button><button type="button" data-load>Carregar projetos</button><button type="button" data-tasks>Minhas tarefas</button><div data-task-list></div><button type="button" data-save>Salvar storyboard</button><select aria-label="Projeto salvo" hidden></select><button type="button" data-open hidden>Abrir projeto</button><p role="status" data-message></p>';
   document.querySelector('[data-screen=projetos]').append(library);
   const settings=document.createElement('section');
   settings.className='account-settings';settings.hidden=true;
-  settings.innerHTML='<button type="button" data-back>Voltar ao estúdio</button><h1 tabindex="-1">Minha conta</h1><p class="hint">Entre para abrir projetos salvos e gerenciar seus provedores de IA.</p><div data-google-public><button type="button" class="google-button" data-google-login disabled><img src="./studio-media/google-g.png" width="20" height="20" alt="" referrerpolicy="no-referrer">Continuar com Google</button><p class="hint" data-google-status>Verificando disponibilidade do Google…</p><a href="/privacidade.html" target="_blank" rel="noopener noreferrer">Privacidade</a></div><form data-enroll hidden><p data-enroll-name></p><label>Usuário <input name="username" autocomplete="username" minlength="3" maxlength="40" required></label><label>Senha local para recuperação <input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required></label><label>Convite <input name="invite" type="password" autocomplete="off" required></label><button type="submit">Criar conta vinculada</button><button type="button" data-enroll-cancel>Cancelar</button></form><form data-login><label>Usuário <input name="username" autocomplete="username" minlength="3" maxlength="40" required></label><label>Senha <input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required></label><button type="submit">Entrar</button></form><details data-register><summary>Criar conta por convite</summary><form data-signup><label>Usuário <input name="username" autocomplete="username" minlength="3" maxlength="40" required></label><label>Senha (mínimo 12 caracteres) <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Convite ou código inicial de ativação <input name="invite" type="password" autocomplete="off" required></label><button type="submit">Criar conta</button></form></details><div data-private hidden><p data-identity></p><div data-google-private hidden><img data-photo hidden width="48" height="48" referrerpolicy="no-referrer" alt="Foto do perfil"><p data-google-profile></p><form data-google-confirm><label>Confirme sua senha local <input type="password" name="password" autocomplete="current-password" minlength="12" maxlength="128" required></label><button type="submit" data-google-link>Vincular Google</button></form></div><button type="button" data-logout>Sair da conta</button><button type="button" data-invite hidden>Gerar convite de 24 horas</button><p data-code></p><section class="provider-section"><h2>Provedores de IA</h2><p class="hint">As chaves ficam protegidas no servidor e podem ser substituídas nas configurações abaixo.</p><div data-providers></div></section><details><summary>Meu histórico de consumo</summary><button type="button" data-usage>Atualizar histórico</button><div data-history></div></details></div><p role="status" aria-live="polite" data-status></p>';
+  settings.innerHTML='<button type="button" data-back>Voltar ao estúdio</button><header class="private-heading"><h1 tabindex="-1">Minha conta</h1><p class="hint">Gerencie sua identidade, provedores e preferências.</p></header>'+authMarkup+'<div data-private hidden><p data-identity></p><div data-google-private hidden><img data-photo hidden width="48" height="48" referrerpolicy="no-referrer" alt="Foto do perfil"><p data-google-profile></p><form data-google-confirm><label>Confirme sua senha local <input type="password" name="password" autocomplete="current-password" minlength="12" maxlength="128" required></label><button type="submit" data-google-link>Vincular Google</button></form></div><button type="button" data-logout>Sair da conta</button><button type="button" data-invite hidden>Gerar convite de 24 horas</button><p data-code></p><section class="provider-section"><h2>Provedores de IA</h2><p class="hint">As chaves ficam protegidas no servidor e podem ser substituídas nas configurações abaixo.</p><div data-providers></div></section><details><summary>Meu histórico de consumo</summary><button type="button" data-usage>Atualizar histórico</button><div data-history></div></details></div><p role="status" aria-live="polite" data-status></p>';
   const accountPage = document.querySelector('[data-screen=conta]');
   const poster = document.createElement('figure');
   poster.className = 'account-poster';
   poster.innerHTML = '<img src="./studio-media/estacao.webp" alt="" width="480" height="554"><figcaption><strong>Uma ideia. Muitas cenas.</strong><span>Quadro produzido no próprio estúdio.</span></figcaption>';
+  poster.hidden=true;
   accountPage.append(poster, settings);
   const privateControls = settings.querySelector('[data-private]');
   const providerSection = privateControls.querySelector('.provider-section');
@@ -482,6 +487,7 @@ try{
     preferences.append(wrapper);
     return [source, field];
   });
+  if(native&&vault){const diag=document.createElement('p');const check=document.createElement('button');check.type='button';check.textContent='Diagnóstico Android';check.onclick=async()=>{try{const c=await vault.capabilities();diag.textContent='Android API '+c.sdk+' · RAM disponível '+c.availableMiB+' MiB / '+c.totalMiB+' MiB · térmico '+(c.thermal??'indisponível')+' · encoders de hardware listados: H.264 '+(c.hardwareAvcListed?'sim':'não')+', AAC '+(c.hardwareAacListed?'sim':'não')+'. Renderização ainda pela WebView.'}catch(e){diag.textContent=e.message}};preferences.append(check,diag);}
   privateControls.append(preferences);
   const settingsGroups = [identityControls, [providerSection], [usageSection], [preferences]];
   const settingsButtons = ['Perfil e segurança','Provedores','Consumo','Preferências'].map((label, index) => {
@@ -505,12 +511,19 @@ try{
 
   settings.hidden = false;
   const sel=library.querySelector('select'),msg=library.querySelector('[data-message]');
-  const notice=settings.querySelector('[data-status]'),privateArea=settings.querySelector('[data-private]');
+  const privateNotice=settings.querySelector('[data-status]'),notice={get textContent(){return document.body.dataset.account==='signed-in'?privateNotice.textContent:settings.querySelector('[data-auth-status]').textContent;},set textContent(v){(document.body.dataset.account==='signed-in'?privateNotice:settings.querySelector('[data-auth-status]')).textContent=v;}},privateArea=settings.querySelector('[data-private]');
   const login=settings.querySelector('[data-login]'),signup=settings.querySelector('[data-signup]');
   const registration=settings.querySelector('[data-register]');
   const invite=settings.querySelector('[data-invite]'),code=settings.querySelector('[data-code]');
   const providers=settings.querySelector('[data-providers]'),history=settings.querySelector('[data-history]');
   let disconnectPanel,account,busy=false,googleEnabled=false,linked=false,enrollment=null;
+  const auth=mountAuthScreens(settings,{isSignedIn:()=>Boolean(account),isBusy:()=>busy||Boolean(active),onCancelEnroll:()=>{enrollment=null;}});
+  mountScreenCapture(settings,preferences);
+  // Release CI binds the secure WebView, updater resume and authentication checks to this revision.
+  // Optional updater failures must never block password authentication.
+  try{mountUpdates({parent:preferences,recovery:settings.querySelector('[data-auth-recovery]'),isBusy:()=>Boolean(active||productionPanel?.isBusy?.()||busy)});}catch(error){console.warn('AVC updater initialization:',error?.name||'Error');settings.querySelector('[data-auth-recovery]').textContent='Atualizador indisponível nesta sessão.';}
+  client.api('/api/auth/capabilities',undefined,false).then(r=>auth.setCapability(r.emailRegistration)).catch(()=>{});
+  if(nativeApp)Promise.resolve().then(()=>nativeApp.addListener('backButton',({canGoBack})=>{if(!account){if(auth.back())return;nativeApp.minimizeApp?.();}else if(canGoBack)window.history.back();else nativeApp.minimizeApp?.();})).catch(()=>{});
   const projectThumbs=new Map();
   function rememberThumb(id){const c=get('current-thumb');if(!c.hidden)projectThumbs.set(String(id),c.toDataURL('image/webp',.75));}
   const googlePublic=settings.querySelector('[data-google-public]'),googlePrivate=settings.querySelector('[data-google-private]'),googleLogin=settings.querySelector('[data-google-login]'),enroll=settings.querySelector('[data-enroll]'),confirm=settings.querySelector('[data-google-confirm]');
@@ -522,13 +535,28 @@ try{
       settings.querySelector('[data-google-link]').textContent=linked?'Desvincular Google':'Vincular Google';
     }catch(e){notice.textContent=e.message}
   }
-  async function startGoogle(password){const browser=newProof();const result=await client.api(password?'/api/auth/google/link':'/api/auth/google/start',password?{browser,password}:{browser},Boolean(password));redirectGoogle(result,browser);}
-  client.api('/api/auth/google/status',undefined,false).then(r=>{googleEnabled=r.enabled===true;googleLogin.disabled=!googleEnabled;settings.querySelector('[data-google-status]').textContent=googleEnabled?'Entre com sua conta Google.':'Google ainda não configurado.';if(account)profile()}).catch(()=>{settings.querySelector('[data-google-status]').textContent='Google indisponível.'});
+  async function startGoogle(password){if(native&&vault?.appLinks){const link=await vault.appLinks();if(link.stateObservable&&!link.verified)throw Error('Login Google indisponível: associação App Links pendente. Entre com sua senha.');}const browser=newProof();const result=await client.api(password?'/api/auth/google/link':'/api/auth/google/start',password?{browser,password}:{browser},Boolean(password));if(native){if(!vault)throw Error('Autenticação Android indisponível.');await vault.openOAuth({url:result.url,state:result.state,browser});}else redirectGoogle(result,browser);}
+  let googleStatusPending=false;
+  async function refreshGoogleStatus(){
+    if(googleStatusPending)return;
+    googleStatusPending=true;
+    try{
+      const r=await client.api('/api/auth/google/status',undefined,false);
+      googleEnabled=r.enabled===true;googleLogin.disabled=!googleEnabled;
+      settings.querySelector('[data-google-status]').textContent=googleEnabled?'Entre com sua conta Google.':'Google ainda não configurado.';
+      if(account&&googleEnabled)profile();
+    }catch{
+      googleEnabled=false;googleLogin.disabled=true;
+      settings.querySelector('[data-google-status]').textContent='Google indisponível. Verifique sua conexão.';
+    }finally{googleStatusPending=false;}
+  }
+  refreshGoogleStatus();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!googleEnabled)refreshGoogleStatus();});
+  window.addEventListener('online',()=>{if(!googleEnabled)refreshGoogleStatus();});
   googleLogin.onclick=async()=>{if(busy||active)return;busy=true;try{await startGoogle()}catch(e){notice.textContent=e.message}finally{busy=false}};
-  confirm.onsubmit=async e=>{e.preventDefault();if(busy||active)return;busy=true;const password=confirm.elements.password.value;confirm.reset();try{if(linked){const result=await aiRequest('/api/auth/google/unlink',{password});account=client.accept(result);await profile();notice.textContent='Google desvinculado. Outras sessões revogadas.'}else{await startGoogle(password)}}catch(e){notice.textContent=e.message}finally{busy=false}};
-  function cancelEnroll(){enrollment=null;enroll.reset();enroll.hidden=true;login.hidden=registration.hidden=googlePublic.hidden=false;}
-  settings.querySelector('[data-enroll-cancel]').onclick=cancelEnroll;
-  enroll.onsubmit=async e=>{e.preventDefault();if(!enrollment||busy)return;busy=true;const data=Object.fromEntries(new FormData(enroll));enroll.reset();try{const result=await client.api('/api/auth/google/enroll',{...data,...enrollment},false);cancelEnroll();showAccount(client.accept(result));notice.textContent='Conta criada.'}catch(e){notice.textContent=e.message}finally{busy=false}};
+  confirm.onsubmit=async e=>{e.preventDefault();if(busy||active)return;busy=true;const password=confirm.elements.password.value;confirm.reset();try{if(linked){const result=await aiRequest('/api/auth/google/unlink',{password});client.accept(result);account=await client.api('/api/auth/status');await client.persist();await profile();notice.textContent='Google desvinculado. Outras sessões revogadas.'}else{await startGoogle(password)}}catch(e){notice.textContent=e.message}finally{busy=false}};
+  function cancelEnroll(){enrollment=null;auth.reset();}
+  enroll.onsubmit=async e=>{e.preventDefault();if(!enrollment||busy||!auth.validate(enroll))return;busy=true;auth.loading(enroll,true);const data=auth.payload(enroll);try{const result=await client.api('/api/auth/google/enroll',{...data,...enrollment},false);client.accept(result);const info=await client.api('/api/auth/status');cancelEnroll();showAccount(info);notice.textContent='Conta criada.'}catch(e){notice.textContent=e.message}finally{busy=false;auth.loading(enroll,false)}};
   function view(show) { workspace.navigate(show ? 'conta' : 'estudio'); }
   library.querySelector('[data-settings]').onclick = () => view(true);
   settings.querySelector('[data-back]').onclick = () => view(false);
@@ -539,38 +567,62 @@ try{
     workspace.navigate('projetos');
   };
   function syncAccount(signedIn) {
-    document.body.dataset.account = signedIn ? 'signed-in' : 'signed-out';
+    workspace.setSession(signedIn);
     settings.dataset.signed = String(signedIn);
     document.querySelector('[data-account-label]').textContent = signedIn ? 'Conta' : 'Entrar';
-    settings.querySelector('h1').textContent = signedIn ? 'Minha conta' : 'Entrar no estúdio';
-    settings.querySelector('h1 + p').textContent = signedIn
-      ? 'Gerencie sua identidade, provedores e preferências.'
-      : 'Entre para abrir projetos salvos e gerenciar seus provedores de IA.';
+    auth.shell.hidden=signedIn;
+    settings.querySelector('.private-heading').hidden=!signedIn;
     for (const action of library.querySelectorAll('[data-load], [data-save], [data-tasks]')) action.hidden = !signedIn;
     library.querySelector('[data-settings]').hidden = signedIn;
   }
-  syncAccount(false);
+  if(!native){syncAccount(false);auth.show(location.hash==='#criar-conta'?'register':'login',{focus:false});}
   function resetPrivate(){
     disconnectPanel?.();disconnectPanel=undefined;providers.replaceChildren();history.replaceChildren();code.textContent='';projectThumbs.clear();
     sel.replaceChildren();library.querySelector('[data-project-list]').replaceChildren();library.querySelector('[data-task-list]').replaceChildren();account=undefined;
+    sessionRevision++;
+    active?.abort();
     syncAccount(false);
+    productionPanel?.reset();
+    for(const id of ['idea','publish-title','publish-description','publish-tags'])get(id).value='';
     privateArea.hidden=true;googlePrivate.hidden=true;linked=false;confirm.reset();settings.querySelector('[data-photo]').removeAttribute('src');settings.querySelector('[data-google-profile]').textContent='';cancelEnroll();
     library.querySelector('[data-user]').textContent='Entre na sua conta para salvar e abrir projetos.';
     // Prevent the next account on the same device from inheriting a private board or export.
     clearMovie();kind.value='assisted';theme.value=PHONE_TITLE;get('script').value=PHONE_SCRIPT;
     get('assisted-input').hidden=false;get('multi-controls').hidden=true;
-    try{setBoard(phonePilot());imported=true;}catch{editor.value='';board=undefined;imported=false;}
+    disposePreview();board=undefined;imported=false;editor.value='';
+    sequence.replaceChildren();sceneSelect.replaceChildren();get('cue').replaceChildren();cueSpans=[];estimateTotal=0;
+    const thumbnail=get('current-thumb');thumbnail.hidden=true;thumbnail.width=thumbnail.width;preview.width=preview.width;
+    get('clear').disabled=true;
+    get('studio-title').textContent='Estúdio';document.querySelector('[data-current-project]').textContent='';
+    document.body.dataset.previewState='idle';
   }
   aiRequest=async(path,body)=>{
     try{return await client.api(path,body)}
     catch(e){if(account&&!client.hasSession()){resetPrivate();notice.textContent='Sessão expirada. Entre novamente.';}throw e;}
   };
+  let validating=false;
+  async function revalidate(){if(!account||validating)return;validating=true;try{await aiRequest('/api/auth/status')}catch(e){if(account){await client.logout().catch(()=>{});resetPrivate();notice.textContent='Não foi possível validar a sessão. Entre novamente.';}}finally{validating=false;}}
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)revalidate()});
+  setInterval(()=>{if(!document.hidden)revalidate()},60000);
+  async function connectProduction(info,session){
+    try{
+      const {mountProduction}=await import('./production-panel.js');
+      if(!signedIn()||session!==sessionRevision||account!==info)return;
+      if(!productionPanel)productionPanel=mountProduction({api:(path,body)=>{if(!aiRequest)throw Error('Backend privado indisponível.');return aiRequest(path,body);},isSignedIn:signedIn,isBusy:()=>Boolean(active),loadBoard(value){setBoard(validateBoard(value));imported=true;get('clear').disabled=false;get('voice').value='auto';},readBoard:()=>validateBoard(JSON.parse(editor.value)),navigate(){workspace.navigate('estudio');workspace.studioView('preview');},validateBoard,exportMovie:()=>run(true),downloadFile});
+      await productionPanel.connected(info);
+    }catch(error){console.warn('Produção privada:',error?.name||'Error');}
+  }
   function showAccount(info){
+    account=info;
+    for(const f of auth.shell.querySelectorAll('form'))f.reset();
+    client.persist().catch(()=>{notice.textContent='Sessão apenas em memória; armazenamento seguro indisponível.';});
+    auth.shell.hidden=true;privateArea.hidden=false;
     syncAccount(true);
+    void connectProduction(info,sessionRevision);
     selectSettings(0);
-    account=info;login.hidden=registration.hidden=googlePublic.hidden=true;enroll.hidden=true;privateArea.hidden=false;
-    library.querySelector('[data-user]').textContent='Conta: '+info.username;
-    settings.querySelector('[data-identity]').textContent=info.username;
+    account=info;auth.shell.hidden=true;privateArea.hidden=false;
+    library.querySelector('[data-user]').textContent='Conta: '+(info.displayName||info.email||info.username);
+    settings.querySelector('[data-identity]').textContent=info.displayName||info.email||info.username;
     invite.hidden=!info.admin;
     providers.replaceChildren();
     mountProviderPanel(providers,aiRequest,fn=>{disconnectPanel=fn;}).open=true;
@@ -578,13 +630,11 @@ try{
   }
   for(const [form,mode] of [[login,'login'],[signup,'register']]){
     form.onsubmit=async e=>{
-      e.preventDefault();if(busy||active)return;busy=true;
-      const button=form.querySelector('button');button.disabled=true;
-      const data=Object.fromEntries(new FormData(form));
-      form.reset();
-      try{showAccount(await client.authenticate(mode,data));notice.textContent='Conta conectada.'}
-      catch(error){form.elements.username.value=data.username;notice.textContent=error.message}
-      finally{busy=false;button.disabled=false;}
+      e.preventDefault();if(busy||active||!auth.validate(form))return;busy=true;auth.loading(form,true);
+      const data=auth.payload(form);
+      try{await client.authenticate(mode,data);showAccount(await client.api('/api/auth/status'));notice.textContent='Conta conectada.'}
+      catch(error){if(client.hasSession())await client.logout().catch(()=>{});form.elements.password.value='';if(form.elements.confirm_password)form.elements.confirm_password.value='';notice.textContent=error.message}
+      finally{busy=false;auth.loading(form,false);}
     };
   }
   settings.querySelector('[data-logout]').onclick=async()=>{
@@ -625,10 +675,12 @@ try{
         // No persistent browser storage, extra network requests, or synthetic placeholder images.
         if(index<4 && project.storyboard?.scenes?.length){
           const schedule=window.requestIdleCallback ? window.requestIdleCallback.bind(window) : ((fn)=>setTimeout(fn,100));
-          schedule(()=>{
+          schedule(async()=>{
             if(!glyph.isConnected||owner!==account||active||document.body.dataset.account!=='signed-in')return;
             let renderer;
             try{
+              const {createComposite}=await import('./composite.js');
+              if(!glyph.isConnected||owner!==account||active||!signedIn())return;
               const saved=validateBoard(project.storyboard), canvas=document.createElement('canvas'), scene=saved.scenes[0];
               renderer=createComposite(canvas,saved,180,320,{economical:true,overlays:false,internalWidth:144});
               renderer.draw(scene.action,2.3,.5,scene.lines[0],false,.5,scene.blocking?.[0],.5);
@@ -687,7 +739,29 @@ try{
     }
     if(!rows.length)list.textContent='Nenhuma tarefa.';
   });
-  if(googleReturn||googleReturnError){view(true);if(googleReturnError)notice.textContent=googleReturnError;else{busy=true;const pending=googleReturn;googleReturn=null;client.api('/api/auth/google/finish',pending,false).then(r=>{if(r.status==='invite_required'){enrollment={ticket:r.ticket,browser:pending.browser};login.hidden=registration.hidden=googlePublic.hidden=true;enroll.hidden=false;settings.querySelector('[data-enroll-name]').textContent='Google verificado: '+(r.name||r.email)+'. Informe um convite. Se já tem conta, cancele e vincule pelo login tradicional.'}else{showAccount(client.accept(r));notice.textContent='Conta conectada com Google.'}}).catch(e=>notice.textContent=e.message).finally(()=>busy=false);}}
+  async function finishNative(href){
+    if(!href)return;
+    // Queue early cold-start and foreground callbacks; do not discard during session restore.
+    for(let i=0;busy&&i<50;i++)await new Promise(r=>setTimeout(r,100));
+    if(busy){notice.textContent='Finalize a operação e reinicie o login Google.';return;}
+    let pending;
+    try{pending=await nativeReturn(href)}catch{return;}
+    if(!pending)return;
+    busy=true;
+    try{
+      const r=await client.api('/api/auth/google/finish',pending,false);
+      if(r.status==='invite_required'){syncAccount(false);enrollment={ticket:r.ticket,browser:pending.browser};auth.enroll(r);settings.querySelector('[data-enroll-name]').textContent='Google verificado. Informe um convite.';}
+      else{client.accept(r);showAccount(await client.api('/api/auth/status'));notice.textContent='Conta conectada com Google.';}
+    }catch(e){if(!account)syncAccount(false);notice.textContent=e.message}finally{busy=false}
+  }
+  if(native){
+    (async()=>{let restored=false,queued=[];
+      if(nativeApp)try{await nativeApp.addListener('appUrlOpen',event=>{if(restored)finishNative(event.url);else if(queued.length<4)queued.push(event.url);});}catch{console.warn('AVC Android OAuth listener unavailable');}
+      try{const info=await client.restore();if(info)showAccount(info);else{syncAccount(false);auth.show('login',{focus:false});}}catch{syncAccount(false);notice.textContent='Sessão não validada. Entre novamente.';}
+      restored=true;if(nativeApp){const launch=await nativeApp.getLaunchUrl();for(const url of new Set([launch?.url,...queued]))await finishNative(url);}
+    })().catch(()=>{if(!account)syncAccount(false);notice.textContent='Retorno Android indisponível.';});
+  }
+  if(googleReturn||googleReturnError){view(true);if(googleReturnError)notice.textContent=googleReturnError;else{busy=true;const pending=googleReturn;googleReturn=null;client.api('/api/auth/google/finish',pending,false).then(r=>{if(r.status==='invite_required'){enrollment={ticket:r.ticket,browser:pending.browser};auth.enroll(r);settings.querySelector('[data-enroll-name]').textContent='Google verificado: '+(r.name||r.email)+'. Informe um convite. Se já tem conta, cancele e vincule pelo login tradicional.'}else{client.accept(r);return client.api('/api/auth/status').then(info=>{showAccount(info);notice.textContent='Conta conectada com Google.'})}}).catch(e=>notice.textContent=e.message).finally(()=>busy=false);}}
   action('[data-load]',refreshProjects);
   action('[data-save]',async()=>{
     const storyboard=validateBoard(JSON.parse(editor.value||JSON.stringify(board)));
@@ -701,5 +775,5 @@ try{
     setBoard(validateBoard(project.storyboard));rememberThumb(project.id??sel.value);imported=true;get('clear').disabled=false;msg.textContent='Projeto carregado.';
     workspace.navigate('estudio');
   });
-}catch(error){status(error.message);}
+}catch(error){document.body.dataset.account='failed';const loading=document.querySelector('[data-session-loading]');const type=String(error?.name||'Error').replace(/[^A-Za-z]/g,'').slice(0,40)||'Error';if(loading){loading.textContent='Não foi possível iniciar a autenticação. Código AVC-AUTH-INIT ('+type+').';const retry=document.createElement('button');retry.type='button';retry.textContent='Tentar novamente';retry.onclick=()=>location.reload();loading.append(document.createElement('br'),retry);}console.error('AVC-AUTH-INIT',type);status('AVC-AUTH-INIT ('+type+')');}
 

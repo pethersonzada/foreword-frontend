@@ -1,0 +1,106 @@
+package com.petherson.avc
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.tooling.preview.Preview
+
+@Composable internal fun SectionTitle(text:String,modifier:Modifier=Modifier) {
+    Text(text,modifier.semantics{heading()},style=MaterialTheme.typography.titleMedium)
+}
+@Composable internal fun StudioRow(title:String,subtitle:String?=null,icon:ImageVector=Icons.Default.PlayArrow,
+    onClick:()->Unit,modifier:Modifier=Modifier) {
+    Row(modifier.fillMaxWidth().heightIn(min=LayoutTokens.row)
+        .clickable(role=Role.Button,onClick=onClick).padding(vertical=10.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        Surface(shape=MaterialTheme.shapes.small,color=MaterialTheme.colorScheme.surfaceContainerHigh,modifier=Modifier.size(40.dp)) {
+            Box(contentAlignment=Alignment.Center){Icon(icon,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)}
+        }
+        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+            Text(title,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
+            subtitle?.let{Text(it,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
+        }
+        Icon(Icons.Default.KeyboardArrowRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+}
+@Composable internal fun EmptyStudio(title:String,detail:String,modifier:Modifier=Modifier) {
+    Column(modifier.fillMaxWidth().padding(vertical=24.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        FilmMark()
+        Text(title,style=MaterialTheme.typography.titleLarge)
+        Text(detail,color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)
+    }
+}
+@Composable internal fun StudioTimeline(stage:String?,modifier:Modifier=Modifier) {
+    val labels=listOf("Roteiro","Cenas","Vídeo")
+    val step=when(stage){"episode","scene","storyboard"->1;"render"->2;else->0}
+    Row(modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { i,label ->
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(MaterialTheme.shapes.small)
+                    .background(if(i<=step)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant))
+                Text(label,style=MaterialTheme.typography.labelMedium,color=if(i==step)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+@Composable internal fun FilmMark(modifier:Modifier=Modifier) {
+    androidx.compose.foundation.Image(
+        painter=androidx.compose.ui.res.painterResource(R.drawable.avc_launcher),
+        contentDescription=null,
+        modifier=modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
+    )
+}
+@Preview(showBackground=true)
+@Preview(showBackground=true,uiMode=android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable private fun StudioComponentsPreview(){AtelierTheme{Surface{Column(Modifier.padding(20.dp)){StudioTimeline("episode");StudioRow("A estação na chuva","Storyboard pronto",onClick={});EmptyStudio("Nenhum vídeo","Crie um roteiro para começar.")}}}}
+
+@Composable internal fun ProductionCover(title:String,detail:String,stage:String?,onClick:()->Unit,poster:androidx.compose.ui.graphics.ImageBitmap?=null,actionLabel:String="Continuar produção") {
+    val palette=MaterialTheme.colorScheme
+    Surface(color=palette.surfaceContainer,shape=MaterialTheme.shapes.large,modifier=Modifier.fillMaxWidth()) {
+        Row(Modifier.heightIn(min=212.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.width(126.dp).height(224.dp).background(palette.surfaceContainerHigh),contentAlignment=Alignment.Center) {
+                if(poster!=null)androidx.compose.foundation.Image(poster,contentDescription="Frame do vídeo",modifier=Modifier.fillMaxSize(),contentScale=androidx.compose.ui.layout.ContentScale.Crop)
+                else Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){FilmMark();Text("Sem vídeo",style=MaterialTheme.typography.labelSmall,color=palette.onSurfaceVariant)}
+            }
+            Column(Modifier.weight(1f).padding(end=12.dp,top=12.dp,bottom=12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                Text(detail,style=MaterialTheme.typography.labelMedium,color=palette.primary)
+                Text(title,style=MaterialTheme.typography.headlineSmall,maxLines=3,overflow=TextOverflow.Ellipsis)
+                StudioTimeline(stage)
+                PrimaryButton(onClick=onClick,modifier=Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=8.dp,vertical=8.dp)){
+                    Icon(Icons.Default.PlayArrow,null,modifier=Modifier.size(18.dp));Spacer(Modifier.width(6.dp));Text(actionLabel)
+                }
+            }
+        }
+    }
+}
+@Composable internal fun GoogleSignInButton(onClick:()->Unit,busy:Boolean) {
+    // Reuse the existing Google brand asset; the approved white treatment works in both themes.
+    Surface(shape=RoundedCornerShape(10.dp),color=androidx.compose.ui.graphics.Color.White,
+        border=androidx.compose.foundation.BorderStroke(1.dp,androidx.compose.ui.graphics.Color(0xFF747775)),modifier=Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).clickable(enabled=!busy,role=Role.Button,onClick=onClick).padding(horizontal=12.dp),
+            horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically) {
+            if(busy)CircularProgressIndicator(Modifier.size(18.dp),color=androidx.compose.ui.graphics.Color(0xFF1F1F1F),strokeWidth=2.dp)
+            else androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.google_g),contentDescription=null,modifier=Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(if(busy)"Conectando…" else "Entrar com Google",color=androidx.compose.ui.graphics.Color(0xFF1F1F1F),style=MaterialTheme.typography.labelLarge)
+        }
+    }
+}

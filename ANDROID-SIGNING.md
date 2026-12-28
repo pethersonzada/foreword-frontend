@@ -1,0 +1,24 @@
+# Preparação offline no Ubuntu 22.04 (sem deploy)
+Use Python 3.10 do sistema e JDK 17 headless para assinatura offline; JDK 21 é necessário somente no build Android em CI. Não instale SDK completo nem Gradle na VM. A alternativa usa apksigner/aapt/zipalign dos repositórios Ubuntu e exige validação do workflow Ubuntu 22.04 offline signing compatibility antes do uso. Nunca use a chave descartável de CI.
+No Termius:
+```bash
+sudo apt-get update
+sudo apt-get install --no-install-recommends git gh python3 openjdk-17-jdk-headless apksigner aapt zipalign gnupg openssl ca-certificates
+gh auth login
+gh repo clone pethersonzada/ai-video-creator-frontend avc-release -- --branch feat/cinema-engine-v2 --single-branch
+cd avc-release
+bash deploy/android/prepare-owner-release.sh 49143142919 49142097689
+```
+Se já existe checkout, revise git status e atualize por fast-forward, sem reset. Leia o plano apt antes de confirmar. Nenhuma instalação automática é feita pelo script. O JDK 17 usa a API HexFormat do assinador; Python 3.10 usa hash incremental. Chave e senha permanecem no host, nunca nos secrets GitHub por padrão. A senha de backup GPG é independente. Copie o backup GPG e checksum para armazenamento privado fora da VM.
+A assinatura local gera APK, manifesto assinado e assetlinks.json. Preparação sem publicação. O único arquivo de associação que pode ser compartilhado é assetlinks.json (certificado público). A publicação exige autorização expressa. Preserve MP4, ZIP, projetos salvos no servidor antes da eventual desinstalação inicial.
+Para novas versões use IDs do mesmo workflow Android e versão crescente. Nunca substitua a chave. Não publique uma versão inferior; rollback do app exige nova versão assinada de código corrigido.
+
+# Assinatura permanente e App Links (aprovação obrigatória)
+Identidade fixa: com.petherson.avc. Não reinstale sobre APK debug de certificado diferente: Android rejeita a atualização; uma única desinstalação inicial pode ser necessária. Exporte MP4s/ZIP antes. As próximas versões assinadas com a mesma chave e versionCode crescente poderão atualizar sem perder dados. O workflow debug permanece separado.
+## Chave do proprietário, criada fora do GitHub
+Em terminal confiável: umask 077; keytool -genkeypair -keystore avc-owner.p12 -storetype PKCS12 -alias avc-owner -keyalg RSA -keysize 3072 -validity 10000. Use senha forte interativa. Faça duas cópias criptografadas separadas: gpg --symmetric --cipher-algo AES256 avc-owner.p12. Verifique sha256sum dos backups e teste a recuperação em pasta temporária; preserve a senha em gerenciador de senhas. Não envie o arquivo ou senha ao chat. Para assinar offline, execute bash web/android-source/sign-candidate.sh APK-unsigned avc-owner.p12 DIRETORIO; script gera assinatura, SHA256 e assetlinks.json público.
+Alternativa: ambiente GitHub protegido android-signing com aprovação e branch restrita, secrets AVC_KEYSTORE_B64 (base64 da chave), AVC_STORE_PASSWORD e variável AVC_ANDROID_API_URL (HTTPS aprovado). Configure pelo GitHub; nunca coloque valores em código ou logs. Workflow manual android-owner-sign.yml. Nenhuma chave criada neste sprint. A assinatura da release só ocorre quando proprietário configura a chave. No primeiro build assinado, registre impressão SHA-256 e compare em toda atualização. versionCode do workflow de assinatura deve ser monotônico; configure AVC_VERSION_BASE maior que todo APK instalado se necessário; mantenha a base fixa para versões seguintes.
+## App Links
+O retorno nativo passa a usar https://foreword.vercel.app/android-oauth-return.html; o domínio antigo permanece aceito durante a transição, até homologação e confirmação do proprietário; não registra esquema personalizado. O callback Google HTTPS existente é mantido e mostra link explícito após verificar parâmetros; o app valida origem, caminho, state e prova criptografada de uso único; PKCE/nonce permanecem no backend. Publique o assetlinks.json gerado a partir do certificado final em https://foreword.vercel.app/.well-known/assetlinks.json, mantendo a associação antiga durante a transição (200 JSON, sem redirecionar). Para a Vercel, copie para web/public/.well-known/assetlinks.json em commit autorizado. NÃO publique certificado debug. Verifique com adb shell pm verify-app-links --re-verify com.petherson.avc e adb shell pm get-app-links com.petherson.avc. Exija estado verified e teste login Google real no aparelho; caso o navegador retenha o link, confira configuração Abrir links compatíveis. Sem associação publicada e backend atualizado, login tradicional é a opção suportada; não declare OAuth Android homologado.
+
+The automated debug candidate also emits ai-video-creator-unsigned.apk for local owner signing and tests the signature script with a disposable CI-only certificate. Do not install the unsigned APK directly. Build and emulator job concurrency are separated to avoid an unavailable emulator delaying APK creation.

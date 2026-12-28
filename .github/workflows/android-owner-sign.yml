@@ -1,0 +1,11 @@
+name: Android legacy signing (retired)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  retired:
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Retired. Permanent signing is performed only by the restricted Oracle publisher."

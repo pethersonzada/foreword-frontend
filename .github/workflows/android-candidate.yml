@@ -1,0 +1,135 @@
+name: Android private candidate APK
+on:
+  push:
+    branches: [feat/cinema-engine-v2]
+    paths: ['web/android-oauth-return.html','web/android-source/**','deploy/android/ci/**','web/capacitor.config.json','web/studio/**','web/studio.html','web/oauth-google.html','web/index.html','.github/workflows/android-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    concurrency:
+      group: android-candidate-build-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VITE_API_URL: ${{ vars.AVC_ANDROID_API_URL || 'https://137-131-243-114.sslip.io' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Java and Android SDK
+        run: |
+          bash web/android-source/setup-sdk.sh "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Build bundled web assets and native APK
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          bash android-source/prepare.sh
+          cp ../deploy/android/ci/CodecProbe.java android/app/src/androidTest/java/com/petherson/avc/CodecProbe.java
+          cd android
+          ./gradlew --no-daemon :capacitor-cordova-android-plugins:dependencyInsight --configuration debugAndroidTestRuntimeClasspath --dependency kotlin-stdlib
+          ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest assembleRelease
+      - name: Verify APK and certificate
+        run: |
+          mkdir -p android-artifacts
+          cp web/android/app/build/outputs/apk/debug/app-debug.apk android-artifacts/ai-video-creator-test.apk
+          cp web/package-lock.json android-artifacts/android-package-lock.json
+          cp web/android/app/build/outputs/apk/release/app-release-unsigned.apk android-artifacts/ai-video-creator-unsigned.apk
+          mkdir -p android-instrumentation
+          cp web/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk android-instrumentation/
+          cd android-artifacts
+          sha256sum ai-video-creator-test.apk ai-video-creator-unsigned.apk > SHA256SUMS
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs ai-video-creator-test.apk > signing.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging ai-video-creator-test.apk > manifest.txt
+          unzip -l ai-video-creator-test.apk | grep 'assets/public/studio.html'
+          unzip -p ai-video-creator-test.apk assets/public/studio.html | grep -q 'data-account="checking"'
+          printf '%s\n' "${GITHUB_SHA}" > revision.txt
+      - name: Build N+1 signed by same disposable debug certificate
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import re,pathlib
+          p=pathlib.Path('web/android/app/build.gradle');s=p.read_text();s,n=re.subn(r'versionCode\s+(\d+)',lambda m:'versionCode '+str(int(m[1])+1),s,count=1);assert n==1;p.write_text(s)
+          PY
+          (cd web/android; ./gradlew --no-daemon :app:assembleDebug)
+          cp web/android/app/build/outputs/apk/debug/app-debug.apk android-instrumentation/update-n-plus-one.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs android-instrumentation/update-n-plus-one.apk > android-instrumentation/upgrade-signing.txt
+          test "$(grep 'certificate SHA-256 digest:' android-instrumentation/upgrade-signing.txt | head -1)" = "$(grep 'certificate SHA-256 digest:' android-artifacts/signing.txt | head -1)"
+      - name: Exercise owner signing without owner credentials
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          export AVC_STORE_PASSWORD=ci-fixture-only-password
+          keytool -genkeypair -keystore "$tmp/proof.p12" -storetype PKCS12 -alias avc-owner -keyalg RSA -keysize 3072 -validity 10 -dname 'CN=CI signing proof only' -storepass:env AVC_STORE_PASSWORD -keypass:env AVC_STORE_PASSWORD
+          bash web/android-source/sign-candidate.sh android-artifacts/ai-video-creator-unsigned.apk "$tmp/proof.p12" "$tmp/signed"
+          python3 web/android-source/make-update-manifest.py "$tmp/signed/ai-video-creator.apk" "$tmp/proof.p12" "$tmp/signed" --changelog 'CI fixture only, never publish'
+          cp "$tmp/signed/manifest.json" android-artifacts/fixture-manifest.json
+          keytool -exportcert -keystore "$tmp/proof.p12" -alias avc-owner -storepass:env AVC_STORE_PASSWORD -file "$tmp/cert.der"
+          cp "$tmp/cert.der" android-instrumentation/fixture-cert.der
+          openssl x509 -inform DER -in "$tmp/cert.der" -pubkey -noout > "$tmp/public.pem"
+          python3 - "$tmp" <<'PY'
+          import pathlib,base64,json,sys
+          p=pathlib.Path(sys.argv[1]);e=json.loads((p/'signed/manifest.json').read_text());raw=base64.b64decode(e['payload']);(p/'payload').write_bytes(raw);(p/'signature').write_bytes(base64.b64decode(e['signature']));(p/'tampered').write_bytes(raw+b' ')
+          PY
+          openssl dgst -sha256 -verify "$tmp/public.pem" -signature "$tmp/signature" "$tmp/payload"
+          if openssl dgst -sha256 -verify "$tmp/public.pem" -signature "$tmp/signature" "$tmp/tampered"; then echo 'Tampered manifest accepted'; exit 1; fi
+          cp "$tmp/signed/ai-video-creator.apk" android-instrumentation/wrong-signer.apk
+          cp "$tmp/signed/manifest-readable.json" android-artifacts/fixture-manifest-readable.json
+          cp "$tmp/signed/signing.txt" android-artifacts/signing-procedure-test.txt
+          printf '%s\n' 'PASS: owner-signing procedure with disposable CI-only certificate; no owner key used.' > android-artifacts/signing-procedure-status.txt
+      - name: Bind instrumentation artifacts to build
+        run: |
+          (cd android-instrumentation && sha256sum app-debug-androidTest.apk update-n-plus-one.apk wrong-signer.apk fixture-cert.der > instrumentation-SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-private-candidate
+          path: android-artifacts/
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-instrumentation
+          path: android-instrumentation/
+          retention-days: 7
+  emulator:
+    concurrency:
+      group: android-candidate-emulator-${{ github.ref }}
+      cancel-in-progress: true
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Supervisor regression tests
+        timeout-minutes: 1
+        run: python3 -m unittest discover -s deploy/android/ci -p 'test_supervisor.py' -v
+      - name: Host dependencies, resources and KVM preflight
+        timeout-minutes: 5
+        run: bash deploy/android/ci/preflight.sh
+      - name: Install Android emulator SDK
+        timeout-minutes: 6
+        run: bash web/android-source/setup-sdk.sh "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+      - name: Verify installed Android SDK
+        timeout-minutes: 1
+        run: bash deploy/android/ci/check-sdk.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: android-private-candidate
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: android-instrumentation
+      - name: Mandatory infrastructure, application, update and audiovisual tests
+        timeout-minutes: 11
+        run: python3 -u deploy/android/ci/run_emulator.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: android-emulator-evidence
+          path: emulator-evidence/
+          retention-days: 14
+          if-no-files-found: error

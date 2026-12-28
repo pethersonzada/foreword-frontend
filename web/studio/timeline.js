@@ -5,15 +5,16 @@ export const AUDIO_RATE = 48000;
 const LEAD = .11;
 const TAIL = .23;
 
-export function makeTimeline(scenes, durations, fps = FPS, targetSeconds) {
+export function makeTimeline(scenes, durations, fps = FPS, targetSeconds, {extend=false}={}) {
   if (durations.length !== scenes.reduce((total, scene) => total + scene.lines.length, 0))
     throw Error('Quantidade de áudios diferente da quantidade de falas.');
   const frames = durations.map(seconds => {
     if (!Number.isFinite(seconds) || seconds <= 0) throw Error('Duração da voz inválida.');
     return Math.ceil((LEAD + seconds + TAIL) * fps);
   });
-  const spare = targetSeconds === undefined ? 0 : Math.round(targetSeconds * fps) -
+  let spare = targetSeconds === undefined ? 0 : Math.round(targetSeconds * fps) -
     frames.reduce((total, length) => total + length, 0);
+  if(extend)spare=Math.max(0,spare);
   if (spare < 0) throw Error('A narração excede a duração. Encurte as falas ou aumente a duração.');
   let totalFrames = 0;
   let index = 0;
@@ -23,7 +24,7 @@ export function makeTimeline(scenes, durations, fps = FPS, targetSeconds) {
       const seconds = durations[index];
       const first = totalFrames;
       totalFrames += frames[index] + Math.floor(spare / frames.length) + Number(index < spare % frames.length);
-      return { text, first, end: totalFrames, index: index++, blocking: scene.blocking?.[line],
+      return { text, first, end: totalFrames, index: index++, blocking: scene.blocking?.[line],speaker:scene.blocking?.[line]?.speaker,
         voiceStart: first / fps + LEAD, voiceEnd: first / fps + LEAD + seconds };
     });
     return { ...scene, first: start, end: totalFrames, cues };
@@ -70,7 +71,7 @@ export function mixAudio(clips, timeline) {
     const [seconds, pitch] = SOUNDS[event.sound];
     const start = Math.round(event.frame * AUDIO_RATE / FPS);
     const length = Math.min(channel.length - start, Math.round(seconds * AUDIO_RATE));
-    const soft = ['current', 'gate', 'wake', 'breath'].includes(event.sound);
+    const soft = ['current', 'gate', 'wake', 'breath','wind','trip'].includes(event.sound);
     for (let i = 0; i < length; i++) {
       const t = i / AUDIO_RATE;
       const n = Math.sin(i * 12.9898) * Math.sin(i * 78.233);
@@ -82,10 +83,16 @@ export function mixAudio(clips, timeline) {
   for (const cue of timeline.flatMap(scene => scene.cues)) {
     const samples = clips[cue.index].getChannelData(0);
     const offset = Math.round(cue.voiceStart * AUDIO_RATE);
-    let peak = .001;
-    for (const sample of samples) peak = Math.max(peak, Math.abs(sample));
-    for (let i = 0; i < samples.length; i += 1)
-      channel[offset + i] = Math.max(-.96, Math.min(.96, channel[offset + i] * .40 + samples[i] * .86 / peak));
+    const radio=cue.blocking?.voice==='radio';
+    let low=0, high=0, peak=.001;
+    const spoken=radio?samples.map(s=>{
+      low+=.032*(s-low);
+      high+=.31*(s-low-high);
+      return high*.9+Math.tanh(high*8)*.06;
+    }):samples;
+    for (const sample of spoken) peak=Math.max(peak,Math.abs(sample));
+    for (let i=0;i<spoken.length;i++)
+      channel[offset+i]=Math.max(-.96,Math.min(.96,channel[offset+i]*.40+spoken[i]*(radio?.73:.86)/peak));
   }
   return audio;
 }

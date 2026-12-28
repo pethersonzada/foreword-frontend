@@ -1,0 +1,322 @@
+name: Native Android UI (no publication)
+on:
+  push:
+    branches: [fix/editor-journey]
+    paths: ['apps/android/**','infra/ci/**','.github/workflows/native-android-ui.yml']
+  pull_request:
+    branches: [architecture/native-monorepo-bootstrap, main]
+    paths: ['apps/android/**','infra/ci/**','.github/workflows/native-android-ui.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: native-ui-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    # No additional private-runner consumption. Public repository standard runners only.
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: avc-native-gradle-build
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Android SDK 35
+        run: bash infra/ci/setup-sdk.sh "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Restore exact Gradle dependency cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/avc-distributions
+          key: gradle-8.9-java17-${{ runner.os }}-${{ hashFiles('apps/android/**/*.gradle.kts', 'apps/android/gradle.properties', 'apps/android/gradle/gradle-build.sh', 'apps/android/gradle/libs.versions.toml') }}
+      - name: Compile isolated native preview and unit tests
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/java"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          bash infra/ci/gradle-retry.sh bash apps/android/gradle/gradle-build.sh :core:contracts:test :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease
+      - name: Preserve build diagnostics
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: gradle-build-failure
+          path: ${{ runner.temp }}/avc-build/
+          retention-days: 7
+      - name: Prepare unsigned APK 33 (no signing key)
+        run: |
+          set -euo pipefail
+          mkdir -p native-release
+          cp apps/android/app/build/outputs/apk/release/app-release-unsigned.apk native-release/ai-video-creator-unsigned.apk
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$aapt" dump badging native-release/ai-video-creator-unsigned.apk > native-release/badging.txt
+          grep -F "package: name='com.petherson.avc' versionCode='33'" native-release/badging.txt
+          printf '%s\n' "$GITHUB_SHA" > native-release/revision.txt
+          (cd native-release; sha256sum ai-video-creator-unsigned.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-apk33-unsigned
+          path: native-release/
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-ui-debug-only
+          path: |
+            apps/android/app/build/outputs/apk/debug/*.apk
+            apps/android/app/build/outputs/apk/androidTest/debug/*.apk
+            apps/android/app/build/reports/
+            apps/android/core/contracts/build/reports/tests/
+          if-no-files-found: error
+          retention-days: 3
+  editor-gate:
+    needs: compile
+    uses: ./.github/workflows/mainactivity-recreation.yml
+    with:
+      reuse-compiled-apks: true
+  emulator:
+    if: github.event.repository.private == false
+    needs: [compile, editor-gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: runner
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: ai_video_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U runner -d ai_video_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CANDIDATE_ADMIN: postgresql://runner:test-only@127.0.0.1:5432/ai_video_test?sslmode=disable
+      DATABASE_URL: postgresql://candidate_runtime:test-runtime@127.0.0.1:5432/ai_video_test?sslmode=disable
+      APP_ORIGINS: https://localhost
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Host preflight
+        run: bash infra/ci/emulator-preflight.sh
+      - name: SDK 35
+        run: bash infra/ci/setup-sdk.sh "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+      - name: SDK verification
+        run: bash infra/ci/check-sdk.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-ui-debug-only
+          path: native-apks
+      # Pinned public synthetic media generated by the existing Atelier workflow. Refresh the pin only after a reviewed fixture regeneration.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: atelier-production-contract-fixture
+          run-id: 49289732972
+          github-token: ${{ github.token }}
+          path: atelier-review-media
+      - name: Verify real Atelier media fixture
+        run: |
+          printf "%s  %s\n" 86cf14f5ba792848ccecdebed0d57f1be18cd643df40e42b5ec7b571436c42cf atelier-review-media/candidate.mp4 | sha256sum -c -
+          ffprobe -v error -show_entries stream=codec_name,width,height -of json atelier-review-media/candidate.mp4
+      - name: Prepare isolated candidate backend and real render worker
+        run: bash infra/ci/setup-isolated-backend.sh
+      - name: Mandatory native instrumentation
+        run: |
+          set -euo pipefail
+          mkdir -p native-evidence
+          echo no | avdmanager create avd -n native-preview -k "system-images;android-35;google_apis;x86_64" -d pixel_2 --force
+          emulator -avd native-preview -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 -partition-size 3072 >native-evidence/emulator.log 2>&1 &
+          pid=$!
+          trap 'if [ -n "${api_pid:-}" ]; then kill "$api_pid" 2>/dev/null || true; fi; timeout 15 adb logcat -d -s AndroidRuntime:E >native-evidence/crash.log || true; timeout 10 adb emu kill || true; kill "$pid" 2>/dev/null || true' EXIT
+          timeout 180 adb wait-for-device
+          boot=false
+          for i in $(seq 1 120); do
+            kill -0 "$pid"
+            if [ "$(timeout 5 adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; then boot=true; break; fi
+            sleep 1
+          done
+          test "$boot" = true
+          timeout 15 adb shell input keyevent 82
+          app=$(find native-apks -name app-debug.apk)
+          tests=$(find native-apks -name app-debug-androidTest.apk)
+          test -f "$app"; test -f "$tests"
+          adb install "$app"
+          adb install "$tests"
+          adb shell -T "run-as com.petherson.avc.nativepreview sh -c 'mkdir -p files; cat > files/atelier-fixture.mp4'" < atelier-review-media/candidate.mp4
+          adb shell run-as com.petherson.avc.nativepreview ls -l files/atelier-fixture.mp4
+          adb shell cmd uimode night no
+          timeout 260 adb shell am instrument -w -r -e notClass com.petherson.avc.LiveBackendTest,com.petherson.avc.AccessibilitySmokeTest,com.petherson.avc.PendingJournalSecurityTest,com.petherson.avc.ActualMainActivityTest com.petherson.avc.nativepreview.test/androidx.test.runner.AndroidJUnitRunner | tee native-evidence/instrumentation.txt
+          grep -F "OK (14 tests)" native-evidence/instrumentation.txt
+          ! grep -E "FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=" native-evidence/instrumentation.txt
+          capture_theme() {
+            mkdir -p "native-evidence/screenshots/$1"
+            for image in 01-entrar 02-criar 03-estudio 04-projetos 05-conta 06-perfil 07-producao 08-storyboard 09-provedores 10-consumo 11-notificacoes 12-preferencias 13-atualizador 14-sobre; do
+              timeout 15 adb exec-out run-as com.petherson.avc.nativepreview cat "files/${image}.png" > "native-evidence/screenshots/$1/${image}.png"
+              file "native-evidence/screenshots/$1/${image}.png" | grep -q "PNG image data"
+              adb shell run-as com.petherson.avc.nativepreview rm "files/${image}.png"
+            done
+          }
+          capture_theme light
+          adb shell cmd uimode night yes
+          timeout 260 adb shell am instrument -w -r -e class com.petherson.avc.NativeScreenshotsTest#captureFixtureScreens com.petherson.avc.nativepreview.test/androidx.test.runner.AndroidJUnitRunner | tee native-evidence/instrumentation-dark.txt
+          grep -F "OK (1 test)" native-evidence/instrumentation-dark.txt
+          ! grep -E "FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=" native-evidence/instrumentation-dark.txt
+          capture_theme dark
+          adb shell settings put system font_scale 1.3
+          for theme in light dark; do
+            if [ "$theme" = light ]; then adb shell cmd uimode night no; else adb shell cmd uimode night yes; fi
+            timeout 120 adb shell am instrument -w -r -e class com.petherson.avc.AccessibilitySmokeTest com.petherson.avc.nativepreview.test/androidx.test.runner.AndroidJUnitRunner | tee "native-evidence/accessibility-$theme.log"
+            grep -F "OK (1 test)" "native-evidence/accessibility-$theme.log"
+            for suffix in png txt; do adb exec-out run-as com.petherson.avc.nativepreview cat "files/accessibility-$theme.$suffix" > "native-evidence/accessibility-$theme.$suffix"; done
+          done
+          adb shell settings put system font_scale 1.0
+          adb shell cmd uimode night no
+          timeout 120 adb shell am instrument -w -r -e class com.petherson.avc.PendingJournalSecurityTest com.petherson.avc.nativepreview.test/androidx.test.runner.AndroidJUnitRunner | tee native-evidence/journal-security.txt
+          grep -F 'OK (3 tests)' native-evidence/journal-security.txt
+          ! grep -E 'FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=' native-evidence/journal-security.txt
+          export OWNER_TOKEN="$(cat "$RUNNER_TEMP/ci-invite")"
+          export BYOK_MASTER_KEY="$(openssl rand -base64 32)"
+          (cd "$AVC_BACKEND_CHECKOUT"; exec "$RUNNER_TEMP/avc-api-env/bin/python" "$GITHUB_WORKSPACE/infra/ci/isolated-backend.py") >native-evidence/live-http.log 2>&1 &
+          api_pid=$!
+          for i in $(seq 1 60); do if curl -fsS --cacert "$CI_TLS_CERT" https://127.0.0.1:8443/ready; then break; fi; kill -0 "$api_pid"; sleep 1; done
+          curl -fsS --cacert "$CI_TLS_CERT" https://127.0.0.1:8443/ready
+          adb reverse tcp:8443 tcp:8443
+          adb shell run-as com.petherson.avc.nativepreview mkdir -p files
+          adb shell run-as com.petherson.avc.nativepreview test -d files
+          for name in ci-ca.pem ci-invite; do
+            adb shell -T "run-as com.petherson.avc.nativepreview sh -c 'umask 077; cat > files/$name'" < "$RUNNER_TEMP/$name"
+            adb shell run-as com.petherson.avc.nativepreview test -s "files/$name"
+          done
+          # All registration secrets use masked fields and isolated disposable credentials.
+          stop="$RUNNER_TEMP/avc-record-stop"
+          rm -f "$stop"
+          bash infra/ci/record-segments.sh native-evidence/demo-segments "$stop" >native-evidence/screenrecord.log 2>&1 &
+          recorder=$!
+          set +e
+          timeout 2100 adb shell am instrument -w -r -e class com.petherson.avc.LiveBackendTest com.petherson.avc.nativepreview.test/androidx.test.runner.AndroidJUnitRunner | tee native-evidence/live-instrumentation.txt
+          status=${PIPESTATUS[0]}
+          set -e
+          touch "$stop"
+          wait "$recorder" || true
+          adb logcat -d -s AVC-stage:W > native-evidence/stage-diagnostics.log
+          adb shell run-as com.petherson.avc.nativepreview ls files | tr -d '\r' | grep '^editor-' | while read -r name; do
+            adb exec-out run-as com.petherson.avc.nativepreview cat "files/$name" > "native-evidence/$name"
+          done || true
+          grep -F 'POST /api/production/jobs 202' native-evidence/live-http.log > native-evidence/submissions.txt || true
+          adb exec-out run-as com.petherson.avc.nativepreview cat files/live-recovery.txt > native-evidence/live-recovery.txt || true
+          "$RUNNER_TEMP/avc-api-env/bin/python" infra/ci/collect-render-evidence.py
+          for name in workspace provider outline edited-script storyboard render-progress render-slo render-complete player share export failure; do
+            if adb shell run-as com.petherson.avc.nativepreview test -f "files/live-$name.png"; then adb exec-out run-as com.petherson.avc.nativepreview cat "files/live-$name.png" > "native-evidence/live-$name.png"; fi
+          done
+          adb exec-out run-as com.petherson.avc.nativepreview cat files/live-stage.txt > native-evidence/live-stage.txt || true
+          "$RUNNER_TEMP/avc-api-env/bin/python" -c 'import psycopg,os; c=psycopg.connect(os.environ["CANDIDATE_ADMIN"]); print(c.execute("SELECT request->\x27production\x27->>\x27operation\x27,status,error_code,attempt FROM video_jobs ORDER BY created_at").fetchall())' > native-evidence/db-stages.txt
+          # Always preserve evidence, including functional completion after a failed SLO.
+          for name in live-production.mp4 live-exported.mp4 live-export.txt live-production.png live-measurements.txt live-render-terminal.txt live-render-performance.txt live-functional.txt; do
+            if adb shell run-as com.petherson.avc.nativepreview test -f "files/$name"; then
+              adb exec-out run-as com.petherson.avc.nativepreview cat "files/$name" > "native-evidence/$name"
+            fi
+          done
+          if [ -s native-evidence/live-production.mp4 ]; then
+            ffprobe -v error -show_streams -show_format -of json native-evidence/live-production.mp4 > native-evidence/live-media.json
+            ffmpeg -v error -i native-evidence/live-production.mp4 -f null -
+          fi
+          test "$status" = 0
+          grep -F "OK (1 test)" native-evidence/live-instrumentation.txt
+          grep -Fx 'physical_review=PASS' native-evidence/editor-checks.txt
+          grep -Fx 'submitted_edited_script=PASS' native-evidence/editor-checks.txt
+          grep -Fx 'performance=PASS' native-evidence/live-render-performance.txt
+          grep -Fx 'render/playback/export/share=PASS' native-evidence/live-functional.txt
+          test -s native-evidence/live-production.mp4
+          test -s native-evidence/live-exported.mp4
+          cmp native-evidence/live-production.mp4 native-evidence/live-exported.mp4
+          grep -Fx 'export_digest_matches_server=PASS' native-evidence/live-export.txt
+          adb shell dumpsys meminfo com.petherson.avc.nativepreview > native-evidence/meminfo.txt
+          adb shell dumpsys gfxinfo com.petherson.avc.nativepreview > native-evidence/gfxinfo.txt
+          "$RUNNER_TEMP/avc-api-env/bin/python" -c 'import psycopg,os; c=psycopg.connect(os.environ["CANDIDATE_ADMIN"]); print({t:c.execute("SELECT count(*) FROM "+t).fetchone()[0] for t in ("accounts","projects","video_jobs","job_events","byok_calls")})' > native-evidence/db-counts.txt
+      - name: Preserve render ledger if instrumentation ended early
+        if: always()
+        run: |
+          if [ -n "${AVC_RENDER_ROOT:-}" ] && [ ! -f native-evidence/render-ledger.json ]; then
+            "$RUNNER_TEMP/avc-api-env/bin/python" infra/ci/collect-render-evidence.py
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-ui-api35-evidence-attempt-${{ github.run_attempt }}
+          path: |
+            native-evidence/
+            emulator-evidence/
+          retention-days: 7
+
+  benchmark:
+    # Diagnostic only: never converts failed Android instrumentation into a PASS.
+    if: ${{ always() && github.ref == 'refs/heads/fix/operation-reconciliation' && github.event.repository.private == false }}
+    needs: emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-ui-api35-evidence-attempt-${{ github.run_attempt }}
+          path: captured
+      - name: Verify exact synthetic board and candidate pins
+        run: |
+          set -euo pipefail
+          cd captured/native-evidence
+          sha256sum -c render-benchmark-board.sha256
+          grep -Fx "frontend=$GITHUB_SHA" revisions.txt
+          grep -Fx 'backend=412831ac2dda5c0780529a3f8885fc1b1c5d1845' revisions.txt
+          grep -Fx 'atelier=b590d7acece0bf7ced3fade55a6dfd7c7e5b3935' revisions.txt
+      - name: Prepare exactly pinned render stack
+        run: bash infra/ci/setup-isolated-backend.sh
+      - name: Setup emulator SDK
+        run: |
+          bash infra/ci/setup-sdk.sh "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+          bash infra/ci/check-sdk.sh
+      - name: Same-runner cinema baseline without emulator
+        continue-on-error: true
+        run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json cinema-720 benchmark/isolated-cinema720
+      - name: Start identical two-core software-rendered Android emulator
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark
+          echo no | avdmanager create avd -n native-preview -k "system-images;android-35;google_apis;x86_64" -d pixel_2 --force
+          emulator -avd native-preview -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 -partition-size 3072 >benchmark/emulator.log 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/bench-emulator.pid"
+          timeout 180 adb wait-for-device
+          for i in $(seq 1 120); do
+            kill -0 "$(cat "$RUNNER_TEMP/bench-emulator.pid")"
+            if [ "$(timeout 5 adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; then break; fi
+            sleep 1
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1
+          adb shell input keyevent 82
+      - name: Same board and cinema settings with emulator running
+        continue-on-error: true
+        run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json cinema-720 benchmark/emulator-cinema720
+      - name: Existing economy profile comparison (not a candidate quality change)
+        continue-on-error: true
+        run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json economy-720 benchmark/emulator-economy720
+      - name: Verify all benchmark cases completed
+        if: always()
+        run: |
+          set -euo pipefail
+          timeout 10 adb emu kill || true
+          cp native-evidence/revisions.txt benchmark/revisions.txt
+          for condition in isolated-cinema720 emulator-cinema720 emulator-economy720; do
+            test "$(cat "benchmark/$condition/exit-status.txt")" = 0
+            test -s "benchmark/$condition/candidate.mp4"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: atelier-render-benchmark-attempt-${{ github.run_attempt }}
+          path: benchmark/
+          retention-days: 7

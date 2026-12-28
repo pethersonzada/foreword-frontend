@@ -10,12 +10,12 @@ tools="${AVC_BUILD_TOOLS:-${ANDROID_HOME:-}/build-tools/35.0.0}"
 mkdir -p "$out"
 tmp="$(mktemp -d)";trap 'rm -rf "$tmp"' EXIT
 "$tools/zipalign" -p -f 4 "$unsigned" "$tmp/aligned.apk"
-args=(--ks "$keystore" --ks-key-alias avc-owner --out "$out/ai-video-creator.apk")
+args=(--ks "$keystore" --ks-key-alias avc-owner --out "$out/foreword.apk")
 # In local mode apksigner prompts for the password. CI may set the protected env variables.
 if [[ -n "${AVC_STORE_PASSWORD:-}" ]];then args+=(--ks-pass env:AVC_STORE_PASSWORD --key-pass env:AVC_STORE_PASSWORD);fi
 "$tools/apksigner" sign "${args[@]}" "$tmp/aligned.apk"
-"$tools/apksigner" verify --verbose --print-certs "$out/ai-video-creator.apk" > "$out/signing.txt"
-"$tools/zipalign" -c -p 4 "$out/ai-video-creator.apk"
+"$tools/apksigner" verify --verbose --print-certs "$out/foreword.apk" > "$out/signing.txt"
+"$tools/zipalign" -c -p 4 "$out/foreword.apk"
 python3 - "$out" <<'PY'
 import pathlib,sys,json,re
 p=pathlib.Path(sys.argv[1])
@@ -24,4 +24,4 @@ if not m:raise SystemExit('Cannot verify signer')
 fp=':'.join(re.findall('..',m.group(1).upper()))
 (p/'assetlinks.json').write_text(json.dumps([{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.petherson.avc","sha256_cert_fingerprints":[fp]}}],indent=2)+'\n')
 PY
-(cd "$out"; sha256sum ai-video-creator.apk assetlinks.json > SHA256SUMS)
+(cd "$out"; sha256sum foreword.apk assetlinks.json > SHA256SUMS)

@@ -243,4 +243,143 @@ const shots = {
   search: [[-4.5, 2.9, 5.15], [-3.45, 2.45, 4.55], [0, 1.56, -1]],
   reach: [[3.14, 2.86, 6.27], [2.51, 2.45, 5.55], [.05, 1.45, -.90]],
   reveal: [[-5.25, 3.15, 5.7], [-5.8, 4.55, 7.6], [.25, 2.13, -2.1]],
-  leave: [[5.2, 3.1, 6.95], [6.5, 4.25, 9.
+  leave: [[5.2, 3.1, 6.95], [6.5, 4.25, 9.3], [0, 1.8, -1.65]],
+};
+const clamp = T.MathUtils.clamp;
+
+export function createWorld(canvas, board, width, height, options={}) {
+  if (board.scenes.some(shot => shot.blocking)) return createDirectedWorld(canvas, board, width, height, actor, options);
+  const type = board.world;
+  const p = palettes[type];
+  const random = prng(board.title);
+  const renderer = createForewordRenderer(canvas,width,height,{economical:options.economical,exposure:1.22});
+  const scene = new T.Scene();
+  scene.background = new T.Color(p.sky);
+  scene.fog = new T.Fog(p.sky, 8, p.far);
+  const camera = new T.PerspectiveCamera(43, width / height, .10, 80);
+  scene.add(new T.HemisphereLight(p.sun, p.ground, 2.1));
+  const key = new T.DirectionalLight(p.sun, 2.55);
+  key.position.set(-5, 9, 3);
+  scene.add(key);
+  const fill = new T.DirectionalLight(0xffdbc0, 1.16);
+  fill.position.set(1.8, 3.2, 6);
+  scene.add(fill);
+  const rim = new T.DirectionalLight(p.glow, 1.47);
+  rim.position.set(4, 5, -7);
+  scene.add(rim);
+  const pulse = new T.PointLight(p.glow, 3.2, 8, 2);
+  pulse.position.set(.78, 1.62, -1.55);
+  scene.add(pulse);
+
+  ground(scene, type, p, random);
+  const windows = buildings(scene, type, p, random);
+  const relic = marker(scene, p);
+  const lia = actor(scene, type, board.character);
+  const sets = new Map(board.scenes.filter(shot => shot.direction).map(shot => [shot.action, makeSet(scene, shot.direction)]));
+  const directions = new Map(board.scenes.map(shot => [shot.action, shot.direction]));
+  let activeAction;
+  const motes = particles(scene, p, random, type === 'ocean' ? 170 : 95);
+  const orb = mesh(scene, sphere, light(p.sun), -7.4, 11, -23, 2.3);
+  if (type === 'ocean' || type === 'lab') orb.visible = false;
+
+  const shadow = mesh(scene, sphere, new T.MeshBasicMaterial({
+    color: 0x101a28, transparent: true, opacity: .32, depthWrite: false,
+  }), 0, .032, 0, .46, .022, .32);
+  const from = new T.Vector3(), to = new T.Vector3(), target = new T.Vector3();
+
+  function frame(action, time, phase) {
+    const [start, end, look] = shots[action];
+    const direction = directions.get(action);
+    if (action !== activeAction) {
+      for (const [name, set] of sets) set.group.visible = name === action;
+      key.color.set(direction?.light ?? p.sun);
+      const fogColor = { tunnel: 0x16152b, archive: 0x2c2633, bridge: 0x102e41, surface: 0x254b62 };
+      scene.fog.color.set(fogColor[direction?.set] ?? p.sky);
+      scene.background.copy(scene.fog.color);
+      activeAction = action;
+    }
+    sets.get(action)?.update(time);
+    relic.base.visible = !direction;
+    const expression = direction?.expression;
+    const expressionStrength = expression === 'surprise' ? 1.34 : expression === 'focus' ? .82 : 1;
+    lia.mouth.scale.y = expression === 'surprise' ? .043 : expression === 'relief' ? .025 : .019;
+    lia.eyebrows.forEach((brow, index) => {
+      const side = index === 0 ? -1 : 1;
+      brow.position.y = expression === 'surprise' ? .15 : .118;
+      brow.rotation.z = side * (expression === 'worry' ? -.32 : expression === 'focus' ? .28 : -.08);
+    });
+    const u = clamp(phase, 0, 1);
+    const ease = u * u * (3 - 2 * u);
+    const moving = action === 'arrive' || action === 'search' || action === 'leave';
+    const reach = direction?.gesture === 'signal' ? .65 + .23 * Math.sin(time * 4.6) : action === 'reach' ? Math.sin(u * Math.PI * .86) : action === 'reveal' ? .72 : 0;
+    const walk = moving ? Math.sin(time * 6.3) : 0;
+    const drift = type === 'ocean' ? Math.sin(time * 2) * .08 + (direction?.set === 'surface' ? ease * .65 : 0) : 0;
+    lia.base.position.set(-.66 - (action === 'leave' ? ease * .49 : 0),
+      drift + Math.abs(walk) * .046, action === 'arrive' ? 1.25 - ease * 1.35 : .06);
+    lia.base.rotation.y = action === 'leave' ? -.45 - ease * .72 : .27 + reach * .67;
+    lia.head.rotation.y = .1 + reach * .28;
+    lia.head.rotation.z = -.053 + Math.sin(time * 1.6) * .058;
+    const blink = time % 3.17;
+    for (const eye of lia.eyes) eye.scale.y = blink > 2.96 && blink < 3.10 ? .1 : expressionStrength;
+    lia.arms.forEach(({ shoulder, elbow }, index) => {
+      const sign = index === 0 ? -1 : 1;
+      shoulder.rotation.z = sign * (.15 + (index === 1 ? reach * .60 : 0));
+      shoulder.rotation.x = sign * walk * .35 - (index === 1 ? reach * .92 : .04) - (direction?.gesture === 'brace' ? .38 : 0);
+      elbow.rotation.x = -.17 - (index === 1 ? reach * .78 : Math.abs(walk) * .28);
+    });
+    lia.legs.forEach(({ hip, knee }, index) => {
+      const swing = (index === 0 ? -1 : 1) * walk;
+      hip.rotation.x = swing * .36;
+      knee.rotation.x = Math.max(0, swing) * .44;
+    });
+    shadow.position.x = lia.base.position.x;
+    shadow.position.z = lia.base.position.z;
+    relic.node.position.y = 1.5 + Math.sin(time * 2.3) * .11;
+    relic.gem.rotation.set(time * .48, time * .92, .34);
+    relic.rings.forEach((ring, i) => {
+      ring.rotation.y = (i ? -1 : 1) * time * .59;
+      ring.rotation.z = time * .75;
+    });
+    const activation = action === 'reveal' ? ease : action === 'leave' ? 1 - ease * .45 : reach * .42;
+    const contact = action === 'reach' || action === 'reveal' || action === 'leave';
+    relic.rings.forEach(ring => { ring.visible = contact; });
+    relic.gem.material.emissiveIntensity = contact ? .32 + .39 * activation : .04;
+    pulse.intensity = contact ? 1.6 + activation * 13 : .35;
+    windows.emissiveIntensity = .08 + activation * (.5 + Math.sin(time * 4) * .24);
+    motes.position.y = Math.sin(time * .37) * .29;
+    motes.position.x = direction?.effect === 'current' ? Math.sin(time * 1.1) * 1.1 : Math.sin(time * .19) * .46;
+    motes.material.size = direction?.effect === 'bubbles' ? .058 : .035;
+    motes.material.opacity = direction?.effect === 'sparks' ? .38 + .45 * Math.abs(Math.sin(time * 5)) : .62;
+    camera.position.copy(from.fromArray(start)).lerp(to.fromArray(end), ease);
+    target.fromArray(look);
+    if (direction?.camera === 'wide') camera.position.multiplyScalar(1.08);
+    if (direction?.camera === 'track') camera.position.z += 1.5;
+    if (direction?.camera === 'close') camera.position.z -= .37;
+    if (direction?.camera === 'rise') {
+      camera.position.y += ease * 2.15;
+      target.y += ease * .75;
+    }
+    camera.lookAt(target);
+    renderer.render(scene, camera);
+  }
+
+  return {
+    frame,
+    dispose() {
+      const materials = new Set(), geometries = new Set(), textures = new Set();
+      scene.traverse(object => {
+        if (object.material) for (const material of (Array.isArray(object.material)?object.material:[object.material])) materials.add(material);
+        if (object.geometry) geometries.add(object.geometry);
+        if (object.isInstancedMesh) object.dispose();
+      });
+      for (const material of materials) {
+        for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+        material.dispose();
+      }
+      for (const texture of textures) texture.dispose();
+      for (const geometry of geometries) geometry.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
+  };
+}

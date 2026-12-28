@@ -19,28 +19,46 @@ export function encodeWave(samples, rate) {
 
 export function startKokoro() {
   const worker=new Worker(new URL('./voice-kokoro-worker.js',import.meta.url),{type:'module'});
+  let nextRequestId=0;
+  let pending=false;
+  let cancelPending;
+  let closed=false;
   return {
     predict(line,signal){
+      if(closed)throw Error('Worker Kokoro encerrado.');
       signal.throwIfAborted();
+      if(pending)throw Error('Síntese Kokoro já está em andamento.');
+      pending=true;
+      const requestId=++nextRequestId;
       return new Promise((resolve,reject)=>{
         const cleanup=()=>{
+          pending=false;
+          cancelPending=undefined;
           clearTimeout(timer);
           signal.removeEventListener('abort',abort);
           worker.onmessage=null;
           worker.onerror=null;
         };
         const abort=()=>{cleanup();reject(signal.reason);};
+        cancelPending=()=>{cleanup();reject(Error('Worker Kokoro encerrado.'));};
         const timer=setTimeout(()=>{cleanup();reject(Error('Tempo de síntese Kokoro excedido.'));},165_000);
         signal.addEventListener('abort',abort,{once:true});
         worker.onmessage=({data})=>{
+          if(data.requestId!==requestId)return;
           cleanup();
           if(data.error)reject(Error(data.error));
           else resolve(data);
         };
         worker.onerror=event=>{cleanup();reject(Error(event.message||'Falha no worker de voz.'));};
-        worker.postMessage(line);
+        if(signal.aborted){abort();return;}
+        try{worker.postMessage({requestId,line});}catch(error){cleanup();reject(error);}
       });
     },
-    close:()=>worker.terminate(),
+    close:()=>{
+      if(closed)return;
+      closed=true;
+      cancelPending?.();
+      worker.terminate();
+    },
   };
 }

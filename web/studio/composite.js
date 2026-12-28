@@ -15,11 +15,13 @@ function lines(ctx, value, maxWidth) {
 }
 
 export function createComposite(canvas, board, width, height, { overlays = true, economical = false, internalWidth = width, characterStyle, cutoutFactory, finish } = {}) {
+  if (![width,height,internalWidth].every(n=>Number.isSafeInteger(n)&&n>0)) throw new RangeError('Dimensões de composição inválidas.');
   canvas.width = width;
   canvas.height = height;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('Não foi possível iniciar a composição 2D.');
   const scene = document.createElement('canvas');
   const world = createWorld(scene,board,internalWidth,Math.round(internalWidth*16/9),{economical,characterStyle,cutoutFactory,finish});
-  const ctx = canvas.getContext('2d', { alpha: false });
   const unit = width / 540;
   ctx.scale(unit, unit);
   const vignette = ctx.createLinearGradient(0, 0, 0, 960);

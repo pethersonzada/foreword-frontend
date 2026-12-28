@@ -143,10 +143,11 @@ async function predict(line){
 }
 
 self.onmessage=async({data})=>{
+  const {requestId,line}=data;
   try{
-    const result=await predict(data);
-    self.postMessage(result,[result.pcm.buffer]);
+    const result=await predict(line);
+    self.postMessage({...result,requestId},[result.pcm.buffer]);
   }catch(error){
-    self.postMessage({error:error.message});
+    self.postMessage({requestId,error:error.message});
   }
 };

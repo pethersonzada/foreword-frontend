@@ -107,13 +107,19 @@ export function createCinemaFinish(renderer,width,height,{genre,economical,finis
       camera.updateMatrixWorld();
       uniforms.focus.value=-viewPoint.copy(focus).applyMatrix4(camera.matrixWorldInverse).z;
       uniforms.lens.value.set(camera.near,camera.far);
+      const previousTarget=renderer.getRenderTarget();
+      const previousAutoReset=renderer.info.autoReset;
       renderer.info.autoReset=false;
       renderer.info.reset();
-      renderer.setRenderTarget(target);
-      renderer.render(scene,camera);
-      renderer.setRenderTarget(null);
-      renderer.render(screen,ortho);
-      renderer.info.autoReset=true;
+      try {
+        renderer.setRenderTarget(target);
+        renderer.render(scene,camera);
+        renderer.setRenderTarget(previousTarget);
+        renderer.render(screen,ortho);
+      } finally {
+        renderer.setRenderTarget(previousTarget);
+        renderer.info.autoReset=previousAutoReset;
+      }
     },
     dispose(){quad.geometry.dispose();material.dispose();target.dispose();},
   };

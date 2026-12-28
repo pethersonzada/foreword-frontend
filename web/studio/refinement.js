@@ -7,7 +7,7 @@ const button = (text, cls, fn) => { const b=make('button',cls,text); b.type='but
 const mobile=matchMedia('(max-width: 760px)');
 const svg=(path)=>{const el=document.createElementNS('http://www.w3.org/2000/svg','svg');el.setAttribute('viewBox','0 0 24 24');el.setAttribute('aria-hidden','true');const p=document.createElementNS(el.namespaceURI,'path');p.setAttribute('d',path);el.append(p);return el;};
 const arrow=()=>svg('M9 5l7 7-7 7');
-const brandLogo=()=>{const img=document.createElement('img');img.src='/icons/foreword-mark.svg';img.alt='';img.width=25;img.height=25;return img;};
+const brandLogo=()=>{const picture=document.createElement('picture');const light=document.createElement('source');light.media='(prefers-color-scheme: light)';light.srcset='/icons/foreword-gold.svg';const img=document.createElement('img');img.src='/icons/foreword-dark.svg';img.alt='';img.width=25;img.height=25;picture.append(light,img);return picture;};
 function brand(){const n=make('a','avc-brand');n.href='#inicio';n.setAttribute('aria-label','Foreword, início');n.append(brandLogo(),make('span',null,'Foreword'));return n;}
 function setupAccount(settings){
   const privateArea=$('[data-private]',settings), oldNav=$('.settings-nav',settings), identity=$('[data-identity]',settings), google=$('[data-google-private]',settings), confirm=$('[data-google-confirm]',settings), photo=$('[data-photo]',settings), googleProfile=$('[data-google-profile]',settings), logout=$('[data-logout]',settings), invite=$('[data-invite]',settings), code=$('[data-code]',settings), providers=$('.provider-section',settings), usage=$('[data-usage]',settings).closest('details'), prefs=$('.preferences-section',settings);
@@ -52,4 +52,4 @@ function setupProviders(root){
     for(const b of $$('button',box)){if(b.textContent==='Salvar configuração')b.classList.add('primary');if(b.textContent==='Remover credencial')b.classList.add('avc-danger');}details.addEventListener('toggle',()=>{if(!details.open&&key)key.value='';});
   }}new MutationObserver(enhance).observe(root,{childList:true,subtree:true});enhance();
 }
-function setupUsage(history){const metrics=make('div','avc-usage-summary');history.before(metrics);function update(){const rows=$$('p',history);metrics.replaceChildren();if(!rows.length)return;const count=make('div');count.append(make('strong',null,String(rows.length)),make('small',null,'Requisições no histórico'));metrics.append(count);const values=rows.map(r=>r.textContent.match(/· (\d+) \/ (\d+) tokens$/));if(values.every(Boolean)){const input=values.reduce((n,v)=>
+function setupUsage(history){const metrics=make('div','avc-usage-summary');history.before(metrics);function update(){const rows=$$('p',history);metrics.replaceChildren();if(!rows.length)return;const count=make('div');count.append(make('strong',null,String(rows.length))

@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101113">
   <title>Foreword</title>
-  <link rel="icon" href="/icons/foreword-dark.svg" type="image/svg+xml">
+  <link rel="icon" href="/icons/foreword-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="/icons/foreword-gold.svg" type="image/svg+xml" media="(prefers-color-scheme: light)">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <style>body:not([data-account=signed-in]) .rail,body:not([data-account=signed-in]) .skip-link,body:not([data-account=signed-in]) [data-screen]:not([data-screen=conta]),body[data-account=checking] #workspace,body[data-account=failed] #workspace{display:none!important}body[data-account=signed-out] [data-session-loading],body[data-account=signed-in] [data-session-loading]{display:none!important}</style>
@@ -15,7 +16,7 @@
   <a class="skip-link" href="#workspace">Ir para o conteúdo</a>
   <aside inert class="rail" aria-label="Navegação principal">
     <a class="brand" href="#inicio" aria-label="Foreword, início">
-      <span class="brand-mark" aria-hidden="true"><img src="/icons/foreword-mark.svg" alt=""></span>
+      <span class="brand-mark" aria-hidden="true"><picture><source media="(prefers-color-scheme: light)" srcset="/icons/foreword-gold.svg"><img src="/icons/foreword-dark.svg" alt=""></picture></span>
       <span class="wordmark">Foreword</span>
     </a>
     <nav>
@@ -85,5 +86,4 @@
         <div id="assisted-input"><label for="script">Roteiro narrado (uma fala por linha)</label><textarea id="script" rows="7" placeholder="Cole ou escreva a narração"></textarea><p class="hint">Separe as falas por linha. Para dirigir uma ação, use [ring], [answer], [listen], [door], [walk], [run], [react], [meet], [greet] ou [endcall].</p></div>
         <div id="multi-controls" hidden><label for="multi-mode">Estratégia de IA</label><select id="multi-mode"><option value="economy">Econômica · uma geração</option><option value="quality">Qualidade · quatro etapas</option><option value="auto">Automática · disponibilidade e avaliações</option></select><p class="hint">Gere o roteiro por tema usando modelos autorizados. Ambientes cinematográficos disponíveis; a direção usa o vocabulário de ações existente.</p></div><div id="codex-controls" hidden><button type="button" id="chatgpt-login">Continue with ChatGPT</button><button type="button" id="chatgpt-models">Atualizar modelos</button><label for="codex-model">Modelo da conta</label><select id="codex-model"></select><label><input id="plan-only" type="checkbox" style="width:auto"> Confirmei que o uso de créditos adicionais está desativado no ChatGPT.</label><p class="hint">Usa a franquia elegível após consentimento. <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Gerenciar uso</a>. Sem API key.</p></div><p class="hint" id="mode-hint">Importe texto narrado e revise as ações na prévia. Sem provedor externo.</p>
         <details><summary>Voz, duração e ambiente</summary>
-        <div class="options"><div><label for="duration">Duração</label><select id="duration"><option value="0">Natural pela voz</option><option value="45">45 segundos</option><option value="65">65 segundos</option><option value="75" selected>75 segundos</option><option value="90">90 segundos</option></select></div><div><label for="voice">Voz</label><select id="voice"><option value="auto">Automática · Kokoro no V2</option><option value="piper-faber-2026">Piper Faber · versão 2026</option><option value="pt_BR-faber-medium">Faber · referência anterior</option><option value="pt_BR-edresson-low">Edresson · português BR (leve)</option></select></div></div>
-        <div><label for="world-style">Ambiente procedural</label><select id="world-style"><option value="auto">Inferido pelo tema</option><option value="city">Cidade</op
+        <div class="options"><div><label for="duration">Duração</label><select id="duration"><option value="0">Natural pela voz</option><option value="45">45 segundos</option><option value="65">65 segundos</option><option value="75" selected>75 segundos</option><option value="90">90 segundos</option></select></div><div><label for="voice">Voz</label><select id="voice"><option value="auto">Automática · Kokoro no V2</option><option value="piper-faber-2026">Piper Faber · versão 2026</option><option value="pt_BR-faber-medium">Faber · referência anterior</option><option value="pt_BR

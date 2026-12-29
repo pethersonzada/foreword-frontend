@@ -1,8 +1,11 @@
 name: Android release gate tests
 on:
   push:
-    branches: [feat/cinema-engine-v2]
+    branches: [main, feat/cinema-engine-v2]
     paths: ['deploy/android/automation/**','.github/workflows/android-release-gate-tests.yml']
+  pull_request:
+    paths: ['deploy/android/automation/**','.github/workflows/android-release-gate-tests.yml','.github/workflows/android-publish-approved.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

@@ -1,21 +1,73 @@
-name: Android release - owner approval
+name: Publicar Android
+run-name: Publicar Android ${{ inputs.confirmation }} ${{ inputs.channel }} ${{ inputs.version_name }} ${{ inputs.version_code }} ${{ inputs.candidate_run }}
 on:
-  push:
-    branches: [feat/cinema-engine-v2]
-    paths: ['deploy/android/approval.json']
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Digite PUBLICAR para confirmar a publicação'
+        required: true
+        type: string
+      channel:
+        description: 'Canal da release'
+        type: choice
+        required: true
+        default: experimental
+        options: [experimental, stable]
+      version_name:
+        description: 'Versão do canal (ex.: 0.1.0-exp.38)'
+        required: true
+        type: string
+      version_code:
+        description: 'VersionCode crescente'
+        required: true
+        type: string
+      candidate_run:
+        description: 'ID da execução Android candidate aprovada para este commit'
+        type: string
+        required: true
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: android-owner-publication
+  group: android-owner-publication-${{ github.repository }}
   cancel-in-progress: false
 jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validar pedido antes de acessar credenciais
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version_name }}
+          CODE: ${{ inputs.version_code }}
+          CANDIDATE: ${{ inputs.candidate_run }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = pethersonzada/foreword-frontend
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_ACTOR" = pethersonzada
+          test "$TRIGGERING_ACTOR" = pethersonzada
+          test "$CONFIRMATION" = PUBLICAR
+          test "$CHANNEL" = experimental
+          [[ "$CODE" =~ ^[1-9][0-9]{0,9}$ ]] && (( 10#$CODE < 2100000000 ))
+          test "$VERSION" = "0.1.0-exp.$CODE"
+          [[ "$CANDIDATE" =~ ^[1-9][0-9]{0,15}$ ]]
   probe:
-    if: github.repository == 'pethersonzada/ai-video-creator-frontend' && github.ref == 'refs/heads/feat/cinema-engine-v2' && github.event_name == 'push' && github.actor == 'pethersonzada' && github.triggering_actor == 'pethersonzada' && github.event.head_commit.message == 'PUBLICAR-ANDROID'
+    needs: validate
+    if: github.repository == 'pethersonzada/foreword-frontend' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'pethersonzada' && github.triggering_actor == 'pethersonzada' && inputs.confirmation == 'PUBLICAR' && inputs.channel == 'experimental'
     environment: android-publication
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
+      - name: Confirmar identidade do publicador
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'pethersonzada/foreword-frontend'
+          test "$GITHUB_REF" = 'refs/heads/main'
       - name: Verify restricted publisher refuses invalid publication
         shell: bash
         env:
@@ -40,7 +92,7 @@ jobs:
           echo 'PASS: pinned SSH transport and server-side rejection; no signing or publication'
   publish:
     needs: probe
-    if: github.repository == 'pethersonzada/ai-video-creator-frontend' && github.ref == 'refs/heads/feat/cinema-engine-v2' && github.event_name == 'push' && github.actor == 'pethersonzada' && github.triggering_actor == 'pethersonzada' && github.event.head_commit.message == 'PUBLICAR-ANDROID'
+    if: github.repository == 'pethersonzada/foreword-frontend' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == 'pethersonzada' && github.triggering_actor == 'pethersonzada' && inputs.confirmation == 'PUBLICAR' && inputs.channel == 'experimental'
     environment: android-publication
     runs-on: ubuntu-24.04
     timeout-minutes: 12

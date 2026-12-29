@@ -3,6 +3,7 @@ on:
   push:
     branches: [feat/cinema-engine-v2]
     paths: ['web/studio/**','web/studio.html','web/android-source/**','web/visual-review/native-authentication.mjs','.github/workflows/android-native-auth.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

@@ -2,6 +2,7 @@ import './style.css';
 import './auth.css';
 import {authMarkup,mountAuthScreens} from './auth-screens.js';
 import './refinement.js';
+import { previewStatus, PREVIEW_UNAVAILABLE, tryPreviewDraw } from './preview-state.js';
 import { mountWorkspace } from './workspace.js';
 import {compileAI,waitJob,mountProviderPanel} from './multi.js';
 import {createAccountClient} from './account.js';
@@ -36,18 +37,30 @@ let board, composite, imported = false, active, movieURL, subtitleURL, movieBlob
 let previewRevision=0, sessionRevision=0;
 const signedIn=()=>document.body.dataset.account==='signed-in';
 function disposePreview(){previewRevision++;const previous=composite;composite=undefined;try{previous?.dispose();}catch(error){console.warn('Preview cleanup:',error?.name||'Error');}}
+function previewUnavailable(){
+  disposePreview();
+  stopPreview();
+  document.body.dataset.previewState='failed';
+  get('preview-unavailable').textContent=PREVIEW_UNAVAILABLE;
+  get('preview-unavailable').hidden=false;
+  previewPlay.disabled=true;
+  status(previewStatus(board?.scenes.length??0,false));
+}
 async function preparePreview({economical=false}={}){
   if(!signedIn()||!board)return false;
   const generation=++previewRevision,current=board,session=sessionRevision;
   document.body.dataset.previewState='loading';
+  previewPlay.disabled=true;
+  get('preview-unavailable').hidden=true;
   try{
     const {createComposite}=await import('./composite.js');
     if(!signedIn()||session!==sessionRevision||generation!==previewRevision||current!==board)return false;
     composite?.dispose();composite=undefined;
     composite=createComposite(preview,current,360,640,{economical});
     try{renderThumbnails();}catch(error){console.warn('Miniaturas:',error.message);}
-    updateCues();document.body.dataset.previewState='ready';return true;
-  }catch(error){if(signedIn()&&generation===previewRevision&&session===sessionRevision){document.body.dataset.previewState='failed';status('Prévia indisponível: '+error.message);}return false;}
+    updateCues();if(!composite)return false;
+    document.body.dataset.previewState='ready';previewPlay.disabled=Boolean(active);return true;
+  }catch(error){if(signedIn()&&generation===previewRevision&&session===sessionRevision&&current===board){previewUnavailable();}return false;}
 }
 function enterStudio(){
   if(!signedIn())return;
@@ -211,13 +224,13 @@ timelineSeek.addEventListener('input',()=>{
 });
 
 function drawScene() {
+  syncTimeline();
   if (!composite) return;
   const index = Number(sceneSelect.value);
   const scene = board.scenes[index];
   const cue=Number(get('cue').value)||0;
   const phase=Number(get('phase').value)/100;
-  composite.draw(scene.action, .8 + index * 3 + phase*3, phase, scene.lines[cue], index===0,phase,scene.blocking?.[cue],phase);
-  syncTimeline();
+  if(!tryPreviewDraw(()=>composite.draw(scene.action, .8 + index * 3 + phase*3, phase, scene.lines[cue], index===0,phase,scene.blocking?.[cue],phase)))previewUnavailable();
 }
 
 function updateCues(){
@@ -259,7 +272,7 @@ function setBoard(next) {
 
 function setBusy(busy) {
   if (busy) stopPreview();
-  previewPlay.disabled = busy;
+  previewPlay.disabled = busy || !composite;
   timelineSeek.disabled = busy;
   get('scene-prev').disabled=busy||Number(sceneSelect.value)<=0;
   get('scene-next').disabled=busy||Number(sceneSelect.value)>=sequence.children.length-1;
@@ -310,9 +323,10 @@ async function run(exportMovie) {
     controller.signal.throwIfAborted();
     if (!exportMovie) {
       workspace.studioView('preview');
-      if(await preparePreview())status(`Prévia pronta · ${board.scenes.length} cenas`);
+      if(await preparePreview())status(previewStatus(board.scenes.length,true));
       return;
     }
+    if(document.body.dataset.previewState==='failed'){previewUnavailable();return;}
     disposePreview();
     const { renderMovie } = await import('./export.js');
     controller.signal.throwIfAborted();
@@ -339,7 +353,7 @@ async function run(exportMovie) {
   } finally {
     active = undefined;
     setBusy(false);
-    if(signedIn()&&session===sessionRevision&&!composite&&board&&exportMovie)void preparePreview({economical:true});
+    if(signedIn()&&session===sessionRevision&&!composite&&board&&exportMovie&&document.body.dataset.previewState!=='failed')void preparePreview({economical:true});
   }
 }
 
@@ -595,6 +609,7 @@ try{
     get('clear').disabled=true;
     get('studio-title').textContent='Estúdio';document.querySelector('[data-current-project]').textContent='';
     document.body.dataset.previewState='idle';
+    get('preview-unavailable').hidden=true;previewPlay.disabled=true;
   }
   aiRequest=async(path,body)=>{
     try{return await client.api(path,body)}

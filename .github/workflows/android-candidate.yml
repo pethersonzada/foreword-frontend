@@ -4,6 +4,11 @@ on:
     branches: [feat/cinema-engine-v2]
     paths: ['web/android-oauth-return.html','web/android-source/**','deploy/android/ci/**','web/capacitor.config.json','web/studio/**','web/studio.html','web/oauth-google.html','web/index.html','.github/workflows/android-candidate.yml']
   workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'VersionCode do candidato a homologar'
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -14,6 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
+      AVC_VERSION_CODE: ${{ inputs.version_code || github.run_number }}
       VITE_API_URL: ${{ vars.AVC_ANDROID_API_URL || 'https://137-131-243-114.sslip.io' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

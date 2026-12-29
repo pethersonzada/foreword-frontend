@@ -1,3 +1,5 @@
+import { normalizeTopic } from './story.js';
+
 const screens = ['inicio', 'estudio', 'projetos', 'conta'];
 
 export function mountWorkspace({ create, projectTab, studioTab=()=>{} }) {
@@ -45,7 +47,7 @@ export function mountWorkspace({ create, projectTab, studioTab=()=>{} }) {
     try { topic=normalizeTopic(idea.value); }
     catch (error) { idea.setCustomValidity(error.message); idea.reportValidity(); return; }
     const options = Object.fromEntries(["method","duration","style","strategy"].map(name => [name, document.getElementById("home-"+name).value]));
-    if (!create(idea.value.trim(), options)) return;
+    if (!create(topic, options)) return;
     studioView('script');
     navigate('estudio');
   });

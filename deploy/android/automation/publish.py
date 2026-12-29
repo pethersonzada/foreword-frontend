@@ -3,8 +3,8 @@
 import base64, io, fcntl, hashlib, json, os, pathlib, pwd, re, shutil, signal, stat, subprocess, sys, syslog, tempfile, urllib.request, urllib.parse, zipfile
 ROOT=pathlib.Path("/usr/local/lib/avc-android-release")
 STATE=pathlib.Path("/var/lib/avc-android-release")
-REPO="pethersonzada/ai-video-creator-frontend"
-BRANCH="feat/cinema-engine-v2"
+REPO="pethersonzada/foreword-frontend"
+BRANCH="main"
 OWNER="pethersonzada"
 ORIGIN="https://137-131-243-114.sslip.io"
 FP="4d19237bb263147a7d252cb0d8e64e0c28dd621d1f899e29b2315726901016a2"
@@ -95,30 +95,38 @@ def verify_apk31_equivalence(approval,art,token):
 
 def verify_approval(req,token):
     a=api("/actions/runs/"+str(req["approval_run"]),token)
-    require(a["event"]=="push" and a["actor"]["login"]==OWNER and a["triggering_actor"]["login"]==OWNER and a["status"]=="in_progress","Owner approval run required")
+    require(a["event"]=="workflow_dispatch" and a["actor"]["login"]==OWNER and a["triggering_actor"]["login"]==OWNER and a["status"]=="in_progress","Owner approval run required")
     provenance(a,a["head_sha"],".github/workflows/android-publish-approved.yml")
-    commit=api("/commits/"+a["head_sha"],token)
-    require(commit["commit"]["message"]=="PUBLICAR-ANDROID" and [x["filename"] for x in commit["files"]]==["deploy/android/approval.json"],"Approval-only commit required")
-    with get(API+"/contents/deploy/android/approval.json?ref="+a["head_sha"],token,"application/vnd.github.raw+json") as r:approval=json.loads(r.read(4096))
-    require(set(approval)=={"run_id","commit","decision"} and approval["decision"]=="PUBLICAR-ANDROID","Missing explicit approval")
-    require(type(approval["run_id"]) is int and approval["run_id"]>0 and re.fullmatch("[0-9a-f]{40}",approval["commit"]),"Invalid approval")
+    # GitHub computes this title from the fixed workflow's validated inputs.
+    # Bind the exact request to the authenticated workflow run, never to SSH caller data.
+    title=re.fullmatch(r"Publicar Android PUBLICAR experimental (0\.1\.0-exp\.([1-9][0-9]{0,9})) ([1-9][0-9]{0,9}) ([1-9][0-9]{0,15})",a.get("display_title",""))
+    require(title is not None,"Invalid publication inputs")
+    name,version_code,code,run_id=title.groups()
+    require(version_code==code and int(code)<2100000000,"Invalid version or code")
+    require(re.fullmatch(r"[0-9a-f]{40}",a["head_sha"]),"Invalid commit")
+    approval={"run_id":int(run_id),"commit":a["head_sha"],"decision":"PUBLICAR-ANDROID","channel":"experimental","versionName":name,"versionCode":int(code)}
+    gate_jobs=api("/actions/runs/"+str(req["approval_run"])+"/jobs?per_page=100",token)["jobs"]
+    for job in ("validate","probe"):
+        require(any(j["name"]==job and j["conclusion"]=="success" for j in gate_jobs),"Missing publication gate "+job)
     build=api("/actions/runs/"+str(approval["run_id"]),token)
     provenance(build,approval["commit"],".github/workflows/android-candidate.yml")
     require(build["status"]=="completed" and build["conclusion"]=="success","Android workflow not approved")
     jobs=api("/actions/runs/"+str(approval["run_id"])+"/jobs?per_page=100",token)["jobs"]
     for job in ("apk","emulator"):require(any(j["name"]==job and j["conclusion"]=="success" for j in jobs),"Missing successful "+job)
-    checks=api("/actions/workflows/452443493/runs?head_sha="+approval["commit"]+"&status=success&per_page=100",token)["workflow_runs"]
-    browser_ok=any(x["head_sha"]==approval["commit"] and x["head_branch"]==BRANCH and x["conclusion"]=="success" for x in checks)
-    native=api("/actions/workflows/452624939/runs?head_sha="+approval["commit"]+"&status=success&per_page=100",token)["workflow_runs"]
-    native_ok=any(x["head_sha"]==approval["commit"] and x["head_branch"]==BRANCH and x["conclusion"]=="success" for x in native)
+    for workflow,job in (("production-smoke.yml","smoke"),("android-native-auth.yml","native-auth")):
+        checks=api("/actions/workflows/"+workflow+"/runs?head_sha="+approval["commit"]+"&status=success&per_page=100",token)["workflow_runs"]
+        approved=False
+        for check in checks:
+            if check["head_sha"]!=approval["commit"] or check["head_branch"]!=BRANCH or check["conclusion"]!="success":continue
+            provenance(check,approval["commit"],".github/workflows/"+workflow)
+            checked_jobs=api("/actions/runs/"+str(check["id"])+"/jobs?per_page=100",token)["jobs"]
+            if any(j["name"]==job and j["conclusion"]=="success" for j in checked_jobs):approved=True;break
+        require(approved,"Missing successful "+workflow)
     artifacts=api("/actions/runs/"+str(approval["run_id"])+"/artifacts?per_page=100",token)["artifacts"]
     matches=[x for x in artifacts if x["name"]=="android-private-candidate" and not x["expired"]]
     require(len(matches)==1,"Ambiguous or expired artifact")
     art=matches[0]
     require(0<art["size_in_bytes"]<=LIMIT and re.fullmatch("sha256:[0-9a-f]{64}",art.get("digest","")),"Missing artifact digest")
-    if not (browser_ok and native_ok):
-        require(approval['run_id']==49187703947 and approval['commit']==APK31_SOURCE,'Missing browser or native regression')
-        verify_apk31_equivalence(approval,art,token)
     return approval,art
 def fetch_apk(token,approval,art,work):
     archive=work/"candidate.zip"
@@ -191,6 +199,7 @@ def publish(approval,art,token):
                     with (out/name).open("wb") as dest:shutil.copyfileobj(f,dest,65536)
         finally:os.close(dirfd)
         m=metadata(out/"manifest.json")
+        require(m["channel"]==approval["channel"] and m["versionName"]==approval["versionName"] and m["versionCode"]==approval["versionCode"],"Signed candidate differs from requested channel or version")
         require(m["channel"]=="experimental" and m["certificateSha256"]==FP and m["versionCode"]>floor,"Downgrade or wrong signer")
         run("/usr/bin/python3",str(ROOT/"publish-release.py"),str(out),"--certificate",str(cert))
         backup=STATE/("manifest-before-"+str(m["versionCode"])+".json")

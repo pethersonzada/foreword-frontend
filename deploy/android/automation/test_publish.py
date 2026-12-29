@@ -12,7 +12,7 @@ class GateTests(unittest.TestCase):
     def test_provenance(self):
         r={"head_sha":"a"*40,"head_branch":p.BRANCH,"path":".github/workflows/android-candidate.yml","head_repository":{"full_name":p.REPO}}
         p.provenance(r,"a"*40,".github/workflows/android-candidate.yml")
-        for field,value in [("head_sha","b"*40),("head_branch","main"),("path","other.yml"),("head_repository",{"full_name":"other/repo"})]:
+        for field,value in [("head_sha","b"*40),("head_branch","feat/cinema-engine-v2"),("path","other.yml"),("head_repository",{"full_name":"other/repo"})]:
             with self.subTest(field=field),self.assertRaises(RuntimeError):
                 p.provenance(dict(r,**{field:value}),"a"*40,".github/workflows/android-candidate.yml")
     def fixture(self,revision="a"*40,checksum=None):
@@ -41,28 +41,41 @@ class GateTests(unittest.TestCase):
 
     def test_approval_requires_exact_successful_candidate(self):
         commit="a"*40
-        approval={"run_id":100,"commit":commit,"decision":"PUBLICAR-ANDROID"}
+        approval={"run_id":100,"commit":commit,"decision":"PUBLICAR-ANDROID","channel":"experimental","versionName":"0.1.0-exp.38","versionCode":38}
         def mock_api(path,token):
             base={"head_sha":commit,"head_branch":p.BRANCH,"head_repository":{"full_name":p.REPO}}
             if path=="/actions/runs/200":
-                return dict(base,head_sha="b"*40,path=".github/workflows/android-publish-approved.yml",event="push",actor={"login":p.OWNER},triggering_actor={"login":p.OWNER},status="in_progress")
-            if path.startswith("/commits/"):
-                return {"commit":{"message":"PUBLICAR-ANDROID"},"files":[{"filename":"deploy/android/approval.json"}]}
+                return dict(base,path=".github/workflows/android-publish-approved.yml",event=event,display_title=title,actor={"login":p.OWNER},triggering_actor={"login":actor},status="in_progress")
             if path=="/actions/runs/100":
                 return dict(base,path=".github/workflows/android-candidate.yml",status="completed",conclusion="success")
-            if "/jobs?" in path:return {"jobs":[{"name":"apk","conclusion":"success"},{"name":"emulator","conclusion":emulator}]}
-            if "/workflows/452443493/" in path:return {"workflow_runs":[dict(base,conclusion="success")]}
-            if "/workflows/452624939/" in path:return {"workflow_runs":[dict(base,conclusion="success")] if native else []}
+            if path=="/actions/runs/200/jobs?per_page=100":
+                return {"jobs":[{"name":"validate","conclusion":"success"},{"name":"probe","conclusion":probe}]}
+            if path=="/actions/runs/100/jobs?per_page=100":
+                return {"jobs":[{"name":"apk","conclusion":"success"},{"name":"emulator","conclusion":emulator}]}
+            if "/workflows/production-smoke.yml/" in path:
+                return {"workflow_runs":[dict(base,id=300,path=".github/workflows/production-smoke.yml",conclusion="success")]}
+            if "/workflows/android-native-auth.yml/" in path:
+                return {"workflow_runs":[dict(base,id=301,path=".github/workflows/android-native-auth.yml",conclusion="success")] if native else []}
+            if path=="/actions/runs/300/jobs?per_page=100":
+                return {"jobs":[{"name":"smoke","conclusion":"success"}]}
+            if path=="/actions/runs/301/jobs?per_page=100":
+                return {"jobs":[{"name":"native-auth","conclusion":"success"}]}
             if "/artifacts?" in path:return {"artifacts":[{"id":321,"name":"android-private-candidate","expired":False,"size_in_bytes":123,"digest":"sha256:"+"c"*64}]}
             raise AssertionError(path)
-        for emulator,native,ok in [("success",True,True),("failure",True,False),("success",False,False)]:
-            with self.subTest(emulator=emulator,native=native),patch.object(p,"api",side_effect=mock_api),patch.object(p,"get",return_value=io.BytesIO(json.dumps(approval).encode())):
-                if ok:
+        valid="Publicar Android PUBLICAR experimental 0.1.0-exp.38 38 100"
+        for variant in ("valid","emulator","native","probe","event","actor","channel","code","confirmation"):
+            emulator="failure" if variant=="emulator" else "success"
+            native=variant!="native"
+            probe="failure" if variant=="probe" else "success"
+            event="push" if variant=="event" else "workflow_dispatch"
+            actor="other" if variant=="actor" else p.OWNER
+            title=valid.replace("experimental","stable") if variant=="channel" else valid.replace("38 100","37 100") if variant=="code" else valid.replace("PUBLICAR","NAO") if variant=="confirmation" else valid
+            with self.subTest(variant=variant),patch.object(p,"api",side_effect=mock_api):
+                if variant=="valid":
                     result,artifact=p.verify_approval({"approval_run":200},"fixture")
                     self.assertEqual(result,approval);self.assertEqual(artifact["id"],321)
                 else:
                     with self.assertRaises(RuntimeError):p.verify_approval({"approval_run":200},"fixture")
-
 
     def test_apk31_exact_test_only_evidence(self):
         raw=base64.b64decode("UEsDBBQACAAIAKMGjl0AAAAAAAAAAAAAAAALAAAAcmVwb3J0Lmpzb25VUj2P2zAM3fMrHjwH6J6brh1uuAI3FoeiAyPRtnoqqVKU06Dofy9kx+l11BP4Psj3+wAMY/rlzXg4wa3xsUNlvtYUKA8njJTrBhpTflKdMv8HO1evwwlfD0AftbSQM6qTeSuIXEtyhhZPKpQh5GlhnC3FiTFSys24giSiCS2UMp0z4wufnz4/QBSBZKEKNbBMSRjGPxtXH46bYuRMV447caDS4+Dx0zOKcWVbuO4zHLsx5yOMv3Po7zCTTAzTnCvOFN5QaeR8fUArkZztva1d041iugXKOiX5x5dkoZwignFk8UR5C1fYalodbP+ubyzw2bRNM35oeMNCLd9j7TmCipvmCpWbVGejELSJH9/JrPjH15dncPcmE4qpb6bOPKoxkpR2F6hca9LuvLoaR9DY0xpnpYhL8lmbo1CtF7W4T922/PLYfEagnNeVbekrLqYyQS1NST6sm15dGZdM1zvn2o1u0FgiG9tOfjtwN9C/b+VAVK4Q9X7PhcX39BBa0kT9Dr0eWSdtPhyAb2szu37r1Rx6CI7D4c9fUEsHCKoJPKuZAQAA8QIAAFBLAQItAxQACAAIAKMGjl2qCTyrmQEAAPECAAALAAAAAAAAAAAAIACkgQAAAAByZXBvcnQuanNvblBLBQYAAAAAAQABADkAAADSAQAAAAA=")

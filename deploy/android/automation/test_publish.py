@@ -12,7 +12,7 @@ class GateTests(unittest.TestCase):
     def test_provenance(self):
         r={"head_sha":"a"*40,"head_branch":p.BRANCH,"path":".github/workflows/android-candidate.yml","head_repository":{"full_name":p.REPO}}
         p.provenance(r,"a"*40,".github/workflows/android-candidate.yml")
-        for field,value in [("head_sha","b"*40),("head_branch","main"),("path","other.yml"),("head_repository",{"full_name":"other/repo"})]:
+        for field,value in [("head_sha","b"*40),("head_branch","feat/cinema-engine-v2"),("path","other.yml"),("head_repository",{"full_name":"other/repo"})]:
             with self.subTest(field=field),self.assertRaises(RuntimeError):
                 p.provenance(dict(r,**{field:value}),"a"*40,".github/workflows/android-candidate.yml")
     def fixture(self,revision="a"*40,checksum=None):

@@ -67,6 +67,7 @@ jobs:
             await page.locator('#idea-form button[type=submit]').click();
             await page.locator('[data-studio-view=script]').click();
             await page.locator('#plan').click();
+            await page.locator('[data-studio-view=preview]').click();
             await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Roteiro pronto'));
             const raw=await page.locator('#board').inputValue();
             const board=JSON.parse(raw);
@@ -128,6 +129,7 @@ jobs:
             await page.locator('#idea-form button[type=submit]').click();
             await page.locator('[data-studio-view=script]').click();
             await page.locator('#plan').click();
+            await page.locator('[data-studio-view=preview]').click();
             await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Prévia pronta'));
             const original=await page.locator('#board').inputValue();
             await page.evaluate(()=>{

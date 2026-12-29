@@ -7,7 +7,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: android-owner-publication
+  group: android-owner-publication-${{ github.repository }}
   cancel-in-progress: false
 jobs:
   probe:
@@ -16,6 +16,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
+      - name: Confirmar identidade do publicador legado
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'pethersonzada/ai-video-creator-frontend'
+          test "$GITHUB_REF" = 'refs/heads/feat/cinema-engine-v2'
       - name: Verify restricted publisher refuses invalid publication
         shell: bash
         env:

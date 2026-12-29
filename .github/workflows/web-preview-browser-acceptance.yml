@@ -65,6 +65,7 @@ jobs:
             await page.locator('#idea').fill('O último sinal da estação marítima');
             await page.locator('#home-method').selectOption('fiction');
             await page.locator('#idea-form button[type=submit]').click();
+            await page.locator('[data-studio-view=script]').click();
             await page.locator('#plan').click();
             await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Roteiro pronto'));
             const raw=await page.locator('#board').inputValue();
@@ -125,6 +126,7 @@ jobs:
             await page.locator('#idea').fill('O relógio de uma estação abandonada');
             await page.locator('#home-method').selectOption('fiction');
             await page.locator('#idea-form button[type=submit]').click();
+            await page.locator('[data-studio-view=script]').click();
             await page.locator('#plan').click();
             await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Prévia pronta'));
             const original=await page.locator('#board').inputValue();

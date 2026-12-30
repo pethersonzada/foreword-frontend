@@ -1,8 +1,6 @@
 name: Foreword 37 validation (unsigned)
 on:
-  push:
-    branches: [main]
-    paths: ['apps/android/**','brand/**','scripts/**','web/public/**','.github/workflows/apk36-motion.yml']
+  # Historical release validation: run explicitly at its original revision.
   workflow_dispatch:
 permissions:
   contents: read

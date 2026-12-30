@@ -40,7 +40,7 @@ jobs:
           test -x "$JAVA_HOME_17_X64/bin/java"
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          bash infra/ci/gradle-retry.sh bash apps/android/gradle/gradle-build.sh :core:contracts:test :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease
+          bash infra/ci/gradle-retry.sh bash apps/android/gradle/gradle-build.sh :core:contracts:test :app:testReleaseUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:assembleRelease
       - name: Preserve build diagnostics
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: failure()
@@ -48,19 +48,21 @@ jobs:
           name: gradle-build-failure
           path: ${{ runner.temp }}/avc-build/
           retention-days: 7
-      - name: Prepare unsigned APK 33 (no signing key)
+      - name: Prepare current unsigned APK (no signing key)
         run: |
           set -euo pipefail
           mkdir -p native-release
           cp apps/android/app/build/outputs/apk/release/app-release-unsigned.apk native-release/ai-video-creator-unsigned.apk
           aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
           "$aapt" dump badging native-release/ai-video-creator-unsigned.apk > native-release/badging.txt
-          grep -F "package: name='com.petherson.avc' versionCode='33'" native-release/badging.txt
+          code="$(sed -n 's/^[[:space:]]*versionCode = \([0-9][0-9]*\)$/\1/p' apps/android/app/build.gradle.kts)"
+          [[ "$code" =~ ^[0-9]+$ ]]
+          grep -F "package: name='com.petherson.avc' versionCode='$code'" native-release/badging.txt
           printf '%s\n' "$GITHUB_SHA" > native-release/revision.txt
           (cd native-release; sha256sum ai-video-creator-unsigned.apk > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: native-apk33-unsigned
+          name: native-current-unsigned
           path: native-release/
           retention-days: 14
           if-no-files-found: error
@@ -74,6 +76,34 @@ jobs:
             apps/android/core/contracts/build/reports/tests/
           if-no-files-found: error
           retention-days: 3
+  release-compatibility:
+    if: github.event.repository.private == false
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: bash infra/ci/emulator-preflight.sh
+      - run: bash infra/ci/setup-sdk.sh "emulator" "platform-tools" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-current-unsigned
+          path: native-release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: native-ui-debug-only
+          path: native-apks
+      - name: OAuth, updater and upgrade from the published APK (disposable signing)
+        run: bash infra/ci/test-native-release-upgrade.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-release-compatibility-evidence
+          path: native-upgrade-evidence/
+          retention-days: 7
+          if-no-files-found: warn
   editor-gate:
     needs: compile
     uses: ./.github/workflows/mainactivity-recreation.yml

@@ -10,8 +10,8 @@ android {
         applicationId = "com.petherson.avc"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "0.1.5-native"
+        versionCode = 38
+        versionName = "0.1.6-native"
         resValue("string", "app_name", "Foreword")
         resValue("string", "launcher_name", "Foreword")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

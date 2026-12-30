@@ -1,8 +1,6 @@
 name: APK35 device recovery validation (unsigned)
 on:
-  push:
-    branches: [main]
-    paths: ['apps/android/**','.github/workflows/apk35-device-recovery.yml']
+  # Historical release validation: run explicitly at its original revision.
   workflow_dispatch:
 permissions:
   contents: read

@@ -28,6 +28,7 @@ object GoogleReturn {
     const val FALLBACK_SCHEME="avc-google"
     const val FALLBACK_HOST="oauth"
     const val REDIRECT="https://foreword.vercel.app/oauth-google.html"
+    const val LEGACY_REDIRECT="https://ai-video-creator-pearl.vercel.app/oauth-google.html"
     data class Result(val state:String,val code:String) {
         override fun toString()="GoogleReturn.Result(redacted)"
     }
@@ -45,7 +46,7 @@ object GoogleReturn {
         uri.scheme=="https"&&uri.host=="accounts.google.com"&&uri.port==-1&&uri.userInfo==null&&
         uri.encodedPath=="/o/oauth2/v2/auth"&&uri.fragment==null&&
         uri.getQueryParameters("state").singleOrNull()==state&&
-        uri.getQueryParameters("redirect_uri").singleOrNull()==REDIRECT&&
+        uri.getQueryParameters("redirect_uri").singleOrNull() in setOf(REDIRECT,LEGACY_REDIRECT)&&
         uri.getQueryParameters("code_challenge_method").singleOrNull()=="S256"&&
         uri.getQueryParameters("response_type").singleOrNull()=="code"&&
         uri.getQueryParameters("code_challenge").singleOrNull()?.matches(Regex("[A-Za-z0-9_-]{43,128}"))==true

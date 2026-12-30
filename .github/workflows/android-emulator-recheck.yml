@@ -1,13 +1,10 @@
 name: Android emulator recheck (reuse approved APK)
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/android-emulator-recheck.yml']
   workflow_dispatch:
     inputs:
       candidate_run:
         type: string
-        default: '49143142919'
+        required: true
 permissions:
   contents: read
   actions: read
@@ -16,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     env:
-      RUN_ID: ${{ inputs.candidate_run || '49143142919' }}
+      RUN_ID: ${{ inputs.candidate_run }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

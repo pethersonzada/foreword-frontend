@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+# setup-sdk.sh runs as a child process: its PATH does not reach this sibling.
+: "${ANDROID_HOME:?Android SDK root missing}"
+: "${JAVA_HOME:?Java 21 root missing}"
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 mkdir -p emulator-evidence
 exec > >(tee emulator-evidence/sdk-check.log) 2>&1
 trap 'rc=$?; printf "SDK CHECK FAILED rc=%s line=%s command=%s\n" "$rc" "$LINENO" "$BASH_COMMAND" >&2; exit "$rc"' ERR

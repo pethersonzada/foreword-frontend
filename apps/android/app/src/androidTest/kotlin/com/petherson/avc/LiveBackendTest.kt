@@ -173,6 +173,11 @@ class LiveBackendTest {
         var performanceMissed=false
         var completed:RenderTask?=null
         var last:RenderTask?=null
+        // Record renderer phase and frame progress separately from the acceptance verdict.
+        val phaseEvidence=File(files,"live-render-phases.txt")
+        phaseEvidence.writeText("clock=elapsedRealtime; units=milliseconds; threshold=360000\n")
+        var lastPhase=""
+        var lastProgressAt=renderStarted
         val acceptance=renderStarted+360000L
         val diagnosticDeadline=renderStarted+1_800_000L
         fun saveTerminal(task:RenderTask){
@@ -191,6 +196,13 @@ class LiveBackendTest {
             }
             if(task!=null){
                 last=task
+                val phaseKey="${task.state}/${task.phase}"
+                val now=SystemClock.elapsedRealtime()
+                if(phaseKey!=lastPhase || now-lastProgressAt>=30000L){
+                    phaseEvidence.appendText("elapsed_ms=${now-renderStarted} state=${task.state} phase=${task.phase} processed=${task.processedFrames} planned=${task.plannedFrames} encoded=${task.frames} validated=${task.validatedFrames}\n")
+                    lastPhase=phaseKey
+                    lastProgressAt=now
+                }
                 if(task.state in setOf("failed","cancelled","interrupted")){
                     saveTerminal(task)
                     File(files,"live-functional.txt").writeText("render=FAIL\nplayback=NOT_REACHED\nexport=NOT_REACHED\nshare=NOT_REACHED\n")

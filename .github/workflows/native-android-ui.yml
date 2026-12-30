@@ -202,7 +202,7 @@ jobs:
           adb exec-out run-as com.petherson.avc.nativepreview cat files/live-stage.txt > native-evidence/live-stage.txt || true
           "$RUNNER_TEMP/avc-api-env/bin/python" -c 'import psycopg,os; c=psycopg.connect(os.environ["CANDIDATE_ADMIN"]); print(c.execute("SELECT request->\x27production\x27->>\x27operation\x27,status,error_code,attempt FROM video_jobs ORDER BY created_at").fetchall())' > native-evidence/db-stages.txt
           # Always preserve evidence, including functional completion after a failed SLO.
-          for name in live-production.mp4 live-exported.mp4 live-export.txt live-production.png live-measurements.txt live-render-terminal.txt live-render-performance.txt live-functional.txt; do
+          for name in live-production.mp4 live-exported.mp4 live-export.txt live-production.png live-measurements.txt live-render-terminal.txt live-render-performance.txt live-render-phases.txt live-functional.txt; do
             if adb shell run-as com.petherson.avc.nativepreview test -f "files/$name"; then
               adb exec-out run-as com.petherson.avc.nativepreview cat "files/$name" > "native-evidence/$name"
             fi
@@ -277,7 +277,7 @@ jobs:
 
   benchmark:
     # Diagnostic only: never converts failed Android instrumentation into a PASS.
-    if: ${{ success() && github.ref == 'refs/heads/main' && github.event.repository.private == false }}
+    if: ${{ always() && (needs.emulator.result == 'success' || needs.emulator.result == 'failure') && github.ref == 'refs/heads/main' && github.event.repository.private == false }}
     needs: emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 100

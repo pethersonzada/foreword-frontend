@@ -319,7 +319,7 @@ internal fun JobList(api: ProductionRepository, requestedJob: String? = null, on
                                     val request = episodeRequest(requestContext, editedOutline, i, episodes.size)
                                     if (request != null) {
                                         Text("O roteiro fica salvo. As cenas serão geradas com os serviços gratuitos configurados.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                        PrimaryButton(enabled = !busy&&!editing&&edited.trim().length>=3, onClick = {
+                                        PrimaryButton(enabled = !busy&&!editing&&edited.trim().length>=3, modifier=Modifier.testTag("episode-generate-"+i), onClick = {
                                             android.util.Log.w("Foreword-stage","episode_submit_clicked")
                                             busy = true
                                             message = null

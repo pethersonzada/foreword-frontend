@@ -83,7 +83,7 @@ class ActualMainActivityTest {
                 checks.assertReviewed(edited)
             }
             checks.checked("generate_enabled_click"){
-                compose.onNodeWithText("Gerar storyboard").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+                compose.onNodeWithTag("episode-generate-0").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
             }
             var accepted:JobSnapshot?=null
             checks.checked("episode_http_acceptance"){
@@ -103,6 +103,10 @@ class ActualMainActivityTest {
             scenario.recreate()
             waitText("Storyboard pronto",60000)
             capture("storyboard-recreated")
+            // The current production workspace retains its stage history on recreation.
+            compose.onNodeWithContentDescription("Voltar à etapa anterior").performClick()
+            waitText("Roteiro pronto para revisão")
+            checks.assertReviewed(edited)
             compose.onNodeWithContentDescription("Voltar ao Estúdio").performClick()
             waitText("Estúdio")
             compose.onNodeWithText("Continuar produção").performScrollTo().performClick()

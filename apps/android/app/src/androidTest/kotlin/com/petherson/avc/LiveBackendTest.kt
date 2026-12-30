@@ -105,7 +105,7 @@ class LiveBackendTest {
         capture("edited-script")
         val before=runBlocking{sessions.api.jobs().map{it.id}.toSet()}
         checks.checked("generate_enabled_click"){
-            compose.onNodeWithText("Gerar storyboard").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            compose.onNodeWithTag("episode-generate-0").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         }
         var episodeJob:JobSnapshot?=null
         checks.checked("episode_http_acceptance"){

@@ -31,7 +31,7 @@ internal class EditorAssertions(private val compose:ComposeTestRule,private val 
     fun assertReviewed(edited:String){
         compose.onNodeWithText("Roteiro do episódio").assertDoesNotExist()
         compose.onNodeWithText(edited).assertExists()
-        compose.onNodeWithText("Gerar storyboard").assertIsEnabled()
+        compose.onNodeWithTag("episode-generate-0").assertIsEnabled()
     }
     fun editAndReview(edited:String){
         checked("enter_edit"){
@@ -39,7 +39,7 @@ internal class EditorAssertions(private val compose:ComposeTestRule,private val 
             val editor=compose.onNodeWithText("Roteiro do episódio")
             editor.performScrollTo().performTextReplacement(edited)
             editor.assertTextContains(edited)
-            compose.onNodeWithText("Gerar storyboard").assertIsNotEnabled()
+            compose.onNodeWithTag("episode-generate-0").assertIsNotEnabled()
         }
         val review=compose.onNodeWithText("Revisar")
         checked("physical_review"){

@@ -100,15 +100,32 @@ def verify_approval(req,token):
     # GitHub computes this title from the fixed workflow's validated inputs.
     # Bind the exact request to the authenticated workflow run, never to SSH caller data.
     title=re.fullmatch(r"Publicar Android PUBLICAR experimental (0\.1\.0-exp\.([1-9][0-9]{0,9})) ([1-9][0-9]{0,9}) ([1-9][0-9]{0,15})",a.get("display_title",""))
-    require(title is not None,"Invalid publication inputs")
-    name,version_code,code,run_id=title.groups()
-    require(version_code==code and int(code)<2100000000,"Invalid version or code")
+    native=re.fullmatch(r"Publicar Android PUBLICAR experimental (0\.1\.6-native) (38) ([1-9][0-9]{0,15})",a.get("display_title",""))
+    require(title is not None or native is not None,"Invalid publication inputs")
+    if native is not None:
+        name,code,run_id=native.groups()
+    else:
+        name,version_code,code,run_id=title.groups()
+        require(version_code==code and int(code)<2100000000,"Invalid version or code")
     require(re.fullmatch(r"[0-9a-f]{40}",a["head_sha"]),"Invalid commit")
     approval={"run_id":int(run_id),"commit":a["head_sha"],"decision":"PUBLICAR-ANDROID","channel":"experimental","versionName":name,"versionCode":int(code)}
     gate_jobs=api("/actions/runs/"+str(req["approval_run"])+"/jobs?per_page=100",token)["jobs"]
     for job in ("validate","probe"):
         require(any(j["name"]==job and j["conclusion"]=="success" for j in gate_jobs),"Missing publication gate "+job)
     build=api("/actions/runs/"+str(approval["run_id"]),token)
+    if native is not None:
+        # Native 38 is bound to the exact owner-approved main commit and all native gates.
+        provenance(build,approval["commit"],".github/workflows/native-android-ui.yml")
+        require(build["status"]=="completed" and build["conclusion"]=="success","Native Android workflow not approved")
+        jobs=api("/actions/runs/"+str(approval["run_id"])+"/jobs?per_page=100",token)["jobs"]
+        for job in ("compile","release-compatibility","editor-gate / actual-activity","emulator"):
+            require(any(j["name"]==job and j["conclusion"]=="success" for j in jobs),"Missing successful "+job)
+        artifacts=api("/actions/runs/"+str(approval["run_id"])+"/artifacts?per_page=100",token)["artifacts"]
+        matches=[x for x in artifacts if x["name"]=="native-current-unsigned" and not x["expired"]]
+        require(len(matches)==1,"Ambiguous or expired native artifact")
+        art=matches[0]
+        require(0<art["size_in_bytes"]<=LIMIT and re.fullmatch(r"sha256:[0-9a-f]{64}",art.get("digest","")),"Missing artifact digest")
+        return approval,art
     provenance(build,approval["commit"],".github/workflows/android-candidate.yml")
     require(build["status"]=="completed" and build["conclusion"]=="success","Android workflow not approved")
     jobs=api("/actions/runs/"+str(approval["run_id"])+"/jobs?per_page=100",token)["jobs"]
@@ -168,6 +185,36 @@ def main():
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         publish(approval,art,token)
 
+def verified_manifest(path,cert,channel):
+    require(path.is_file() and not path.is_symlink() and 0<path.stat().st_size<=65536,"Invalid previous manifest")
+    envelope=json.loads(path.read_bytes())
+    payload=base64.b64decode(envelope["payload"],validate=True)
+    signature=base64.b64decode(envelope["signature"],validate=True)
+    require(0<len(payload)<=24000 and 0<len(signature)<=1024,"Invalid previous envelope size")
+    with tempfile.TemporaryDirectory(prefix="manifest-proof-") as d:
+        tmp=pathlib.Path(d)
+        pub=tmp/"public.pem";sig=tmp/"signature"
+        pub.write_bytes(subprocess.check_output(["/usr/bin/openssl","x509","-inform","DER","-in",str(cert),"-pubkey","-noout"]))
+        sig.write_bytes(signature)
+        result=subprocess.run(["/usr/bin/openssl","dgst","-sha256","-verify",str(pub),"-signature",str(sig)],input=payload,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        require(result.returncode==0,"Previous manifest signature mismatch")
+    m=json.loads(payload)
+    require(m.get("certificateSha256")==FP and m.get("packageName")=="com.petherson.avc" and m.get("channel")==channel,"Previous manifest identity mismatch")
+    require(type(m.get("versionCode")) is int and 0<m["versionCode"]<2100000000 and re.fullmatch(r"[0-9a-f]{64}",m.get("sha256","")),"Previous manifest metadata invalid")
+    return m
+
+def verify_native_identity(apk,code,name,signed=False):
+    badging=subprocess.check_output(["/usr/bin/aapt","dump","badging",str(apk)],text=True)
+    identity=re.search(r"(?m)^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'",badging)
+    require(identity is not None and identity.groups()==("com.petherson.avc",str(code),name),"Native APK identity mismatch")
+    require("sdkVersion:'26'" in badging and "targetSdkVersion:'35'" in badging,"Native SDK contract mismatch")
+    architectures=re.search(r"(?m)^native-code: (.+)$",badging)
+    require(architectures is not None and set(re.findall(r"'([^']+)'",architectures[1]))=={"arm64-v8a","armeabi-v7a","x86","x86_64"},"Native universal APK required")
+    if signed:
+        output=subprocess.check_output(["/usr/bin/apksigner","verify","--verbose","--print-certs",str(apk)],text=True)
+        fingerprints=re.findall(r"(?m)^Signer #[0-9]+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$",output)
+        require([x.lower() for x in fingerprints]==[FP],"Native permanent signature mismatch")
+
 def publish(approval,art,token):
     require(public_json("/ready")=={"status":"ready","release":"cinema-production-v1"},"Backend not ready")
     require(public_json("/api/auth/capabilities")["emailRegistration"] is True,"Registration disabled")
@@ -176,14 +223,24 @@ def publish(approval,art,token):
     require(published.is_file() and not published.is_symlink(),"Existing channel required")
     pending=STATE/"pending-manifest.json"
     if pending.exists():
+        previous=verified_manifest(pending,cert,"experimental")
+        previous_apk=published.parent.parent/"apk"/(previous["sha256"]+".apk")
+        require(previous_apk.is_file() and not previous_apk.is_symlink() and sha(previous_apk)==previous["sha256"],"Recovery APK hash mismatch")
         atomic_write(published,pending.read_bytes());pending.unlink()
         syslog.syslog(syslog.LOG_WARNING,"Recovered interrupted publication")
-    before=published.read_bytes();old=metadata(published)
+    before=published.read_bytes();old=verified_manifest(published,cert,"experimental")
+    old_apk=published.parent.parent/"apk"/(old["sha256"]+".apk")
+    require(old_apk.is_file() and not old_apk.is_symlink() and sha(old_apk)==old["sha256"],"Previous APK hash mismatch")
+    stable=published.parent.parent/"stable"/"manifest.json"
+    require(not stable.is_symlink() and (not stable.exists() or stable.is_file() and stable.stat().st_size<=65536),"Invalid stable channel manifest")
+    stable_before=stable.read_bytes() if stable.is_file() else None
     # Keep a durable version high-water mark even after manifest rollback.
     versions=[int(x.stem.rsplit("-",1)[1]) for x in STATE.glob("manifest-before-*.json") if re.fullmatch(r"manifest-before-[0-9]+\.json",x.name)]
     floor=max([old["versionCode"],*versions])
     with tempfile.TemporaryDirectory(prefix="candidate-",dir=STATE) as d:
         work=pathlib.Path(d);apk=fetch_apk(token,approval,art,work);del token
+        if approval["versionName"].endswith("-native"):
+            verify_native_identity(apk,approval["versionCode"],approval["versionName"])
         signer=work/"signer";signer.mkdir(mode=0o700)
         shutil.copyfile(apk,signer/"unsigned.apk")
         os.chmod(signer/"unsigned.apk",0o600)
@@ -198,6 +255,8 @@ def publish(approval,art,token):
                     st=os.fstat(f.fileno());require(stat.S_ISREG(st.st_mode) and 0<st.st_size<=(LIMIT if name.endswith(".apk") else 65536),"Invalid signed output")
                     with (out/name).open("wb") as dest:shutil.copyfileobj(f,dest,65536)
         finally:os.close(dirfd)
+        if approval["versionName"].endswith("-native"):
+            verify_native_identity(out/"ai-video-creator.apk",approval["versionCode"],approval["versionName"],signed=True)
         m=metadata(out/"manifest.json")
         require(m["channel"]==approval["channel"] and m["versionName"]==approval["versionName"] and m["versionCode"]==approval["versionCode"],"Signed candidate differs from requested channel or version")
         require(m["channel"]=="experimental" and m["certificateSha256"]==FP and m["versionCode"]>floor,"Downgrade or wrong signer")
@@ -236,6 +295,7 @@ def publish(approval,art,token):
             require(published.read_bytes()==before,"Concurrent manifest modification")
             atomic_write(published,(out/"manifest.json").read_bytes())
             with get(ORIGIN+"/android-updates/experimental/manifest.json") as r:require(r.read(65536)==(out/"manifest.json").read_bytes(),"Public manifest mismatch")
+            require((stable.read_bytes() if stable.is_file() else None)==stable_before,"Stable channel changed")
         except BaseException:
             atomic_write(published,before);pending.unlink();raise
         pending.unlink()

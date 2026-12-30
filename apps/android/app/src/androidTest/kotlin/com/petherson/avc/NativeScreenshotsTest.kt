@@ -158,7 +158,13 @@ class NativeScreenshotsTest {
 private class ScreenshotRepository(private val device: Boolean = false) : ProductionRepository, RenderRepository, DeviceRenderRepository, ProjectLibraryRepository {
     private val ident = "550e8400-e29b-41d4-a716-446655440000"
     private val clip=File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir,"atelier-fixture.mp4")
-    private val clipDigest="86cf14f5ba792848ccecdebed0d57f1be18cd643df40e42b5ec7b571436c42cf"
+    // Current CI supplies the independently verified digest of the real render from
+    // this run. The fixed fallback remains only for archived evidence workflows.
+    private val clipDigest by lazy {
+        val proof=File(clip.parentFile,"atelier-fixture.sha256")
+        (if(proof.exists())proof.readText().trim() else "86cf14f5ba792848ccecdebed0d57f1be18cd643df40e42b5ec7b571436c42cf")
+            .also{ require(it.matches(Regex("[a-f0-9]{64}"))) }
+    }
     private val direction = JobSnapshot(ident, "multi", status = "succeeded", stage = "episode", title="A estação na chuva",
         directionContext=Json.decodeFromString<JsonObject>("""{"category":"suspense","theme":"A estação na chuva","duration":45,"parts":1,"target":"auto","episode":0,"outline":{"narratorVoice":"pm_santa","world":"city","genre":"suspense","episodes":[{"title":"Parte 1","script":"A luz apareceu na estação."}]}}"""),
         result = Json.decodeFromString<JsonObject>("""{"operation":"episode","production":{"title":"A estação na chuva","scenes":[{"label":"Estação","shots":[{"line":"Uma luz apareceu na estação."},{"line":"Joana seguiu o sinal do rádio."}]},{"label":"Painel de energia","shots":[{"line":"Ela encontrou o interruptor."}]}]}}"""))

@@ -50,7 +50,7 @@ class ActualMainActivityTest {
             compose.onNodeWithText("Conta").performClick()
             compose.onNodeWithText("Provedores de IA").performScrollTo().performClick()
             waitText("Groq")
-            val configure=compose.onAllNodesWithText("Configurar").onFirst()
+            val configure=compose.onNodeWithTag("provider-action-groq")
             configure.performScrollTo().performClick()
             waitText("openai/gpt-oss-20b")
             fill("Chave de API","fixture-key-not-real")
@@ -58,7 +58,7 @@ class ActualMainActivityTest {
             compose.onNodeWithText("Ativar provedor").performScrollTo().performClick()
             compose.onNodeWithText("Confirmo que a conta está limitada ao uso gratuito.").performScrollTo().performClick()
             compose.onNodeWithText("Salvar configuração").performScrollTo().performClick()
-            compose.waitUntil(timeoutMillis=30000){compose.onAllNodes(hasText("Ativo")).fetchSemanticsNodes().isNotEmpty()}
+            compose.waitUntil(timeoutMillis=30000){compose.onAllNodes(hasText("Configurado e ativado")).fetchSemanticsNodes().isNotEmpty()}
             val provider=runBlocking{verification.api.providers().providers.first{it.id=="groq"}}
             assertTrue(provider.enabled && provider.free_attested)
             capture("provider")

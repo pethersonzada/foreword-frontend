@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -435,7 +436,7 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                     Box(contentAlignment=Alignment.Center){Icon(Icons.Default.Settings,contentDescription="Serviço de IA",tint=MaterialTheme.colorScheme.onPrimaryContainer)}
                 }
                 Column(Modifier.weight(1f)){Text(name,style=MaterialTheme.typography.titleMedium);Text(when{provider.enabled&&provider.configured->"Configurado e ativado";provider.configured->"Configurado, desativado";else->"Sem credencial"},style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant);if(!expanded&&provider.models.isNotEmpty())Text("${provider.models.size} modelo(s) selecionado(s)",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-                TertiaryButton(onClick={expanded=!expanded;if(!expanded)keyValue=""},enabled=!busy&&provider.allowed_models.isNotEmpty()){Text(if(expanded)"Fechar" else if(provider.configured)"Gerenciar" else "Conectar")}
+                TertiaryButton(onClick={expanded=!expanded;if(!expanded)keyValue=""},modifier=Modifier.testTag("provider-action-"+provider.id),enabled=!busy&&provider.allowed_models.isNotEmpty()){Text(if(expanded)"Fechar" else if(provider.configured)"Gerenciar" else "Conectar")}
             }
             if(expanded) {
                 provider.reason?.let{Text(it.take(200),style=MaterialTheme.typography.bodySmall)}

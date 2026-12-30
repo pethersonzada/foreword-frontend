@@ -1,7 +1,6 @@
 name: AVC gated real integration after audio recovery
 on:
-  push:
-    branches: [main]
+  # Historical experiment: pinned artifacts have expired. Run manually after fixture regeneration.
   workflow_dispatch:
 permissions:
   contents: read

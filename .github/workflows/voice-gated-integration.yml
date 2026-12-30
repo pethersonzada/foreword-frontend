@@ -1,7 +1,6 @@
 name: AVC FP32 gated Android integration
 on:
-  push:
-    branches: [main]
+  # Historical experiment: pinned artifacts have expired. Run manually after fixture regeneration.
   workflow_dispatch:
 permissions:
   contents: read

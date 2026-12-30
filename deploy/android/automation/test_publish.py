@@ -1,4 +1,4 @@
-import base64,hashlib,io,json,pathlib,tempfile,unittest,zipfile
+import base64,hashlib,io,json,pathlib,subprocess,tempfile,unittest,zipfile
 from unittest.mock import patch
 import publish as p
 
@@ -76,6 +76,59 @@ class GateTests(unittest.TestCase):
                     self.assertEqual(result,approval);self.assertEqual(artifact["id"],321)
                 else:
                     with self.assertRaises(RuntimeError):p.verify_approval({"approval_run":200},"fixture")
+
+    def test_native_38_gates_require_exact_owner_commit_and_all_native_jobs(self):
+        commit="a"*40
+        for variant in ("valid","wrong_commit","wrong_path","wrong_code","wrong_owner","wrong_channel","failed_compile","failed_upgrade","failed_editor","failed_emulator","expired"):
+            with self.subTest(variant=variant):
+                def api(path,token):
+                    base={"head_sha":commit,"head_branch":"main","head_repository":{"full_name":p.REPO}}
+                    if path=="/actions/runs/200":
+                        title="Publicar Android PUBLICAR experimental 0.1.6-native 38 100"
+                        if variant=="wrong_code":title=title.replace("38 100","39 100")
+                        if variant=="wrong_channel":title=title.replace("experimental","stable")
+                        return dict(base,path=".github/workflows/android-publish-approved.yml",event="workflow_dispatch",display_title=title,actor={"login":p.OWNER},triggering_actor={"login":"other" if variant=="wrong_owner" else p.OWNER},status="in_progress")
+                    if path=="/actions/runs/100":
+                        return dict(base,head_sha="b"*40 if variant=="wrong_commit" else commit,path=".github/workflows/android-candidate.yml" if variant=="wrong_path" else ".github/workflows/native-android-ui.yml",status="completed",conclusion="success")
+                    if path=="/actions/runs/200/jobs?per_page=100":
+                        return {"jobs":[{"name":n,"conclusion":"success"} for n in ("validate","probe")]}
+                    if path=="/actions/runs/100/jobs?per_page=100":
+                        return {"jobs":[{"name":n,"conclusion":"failure" if variant==v else "success"} for n,v in (("compile","failed_compile"),("release-compatibility","failed_upgrade"),("editor-gate / actual-activity","failed_editor"),("emulator","failed_emulator"))]}
+                    if path=="/actions/runs/100/artifacts?per_page=100":
+                        return {"artifacts":[{"name":"native-current-unsigned","id":999,"expired":variant=="expired","size_in_bytes":1234,"digest":"sha256:"+"c"*64}]}
+                    raise AssertionError(path)
+                with patch.object(p,"api",side_effect=api):
+                    if variant=="valid":
+                        approval,artifact=p.verify_approval({"approval_run":200},"fixture")
+                        self.assertEqual((approval["commit"],approval["versionCode"],artifact["id"]),(commit,38,999))
+                    else:
+                        with self.assertRaises(RuntimeError):p.verify_approval({"approval_run":200},"fixture")
+    def test_previous_manifest_rejects_tampering_and_other_channel(self):
+        # Local disposable certificate, never the production signer.
+        with tempfile.TemporaryDirectory() as directory:
+            d=pathlib.Path(directory);key=d/"key.pem";cert=d/"cert.der";manifest=d/"manifest.json"
+            subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=fixture","-keyout",str(key),"-outform","DER","-out",str(cert)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            fingerprint=p.sha(cert)
+            payload=json.dumps({"versionCode":37,"certificateSha256":fingerprint,"packageName":"com.petherson.avc","channel":"experimental","sha256":"a"*64}).encode()
+            signature=subprocess.check_output(["openssl","dgst","-sha256","-sign",str(key)],input=payload)
+            def envelope(data,sig):
+                manifest.write_text(json.dumps({"payload":base64.b64encode(data).decode(),"signature":base64.b64encode(sig).decode()}))
+            with patch.object(p,"FP",fingerprint):
+                envelope(payload,signature)
+                self.assertEqual(p.verified_manifest(manifest,cert,"experimental")["versionCode"],37)
+                with self.assertRaises(RuntimeError):p.verified_manifest(manifest,cert,"stable")
+                envelope(payload.replace(b"37",b"38",1),signature)
+                with self.assertRaises(RuntimeError):p.verified_manifest(manifest,cert,"experimental")
+                envelope(payload,b"x"*len(signature))
+                with self.assertRaises(RuntimeError):p.verified_manifest(manifest,cert,"experimental")
+
+    def test_native_identity_rejects_wrong_version_architecture_and_signer(self):
+        good="package: name='com.petherson.avc' versionCode='38' versionName='0.1.6-native'\nsdkVersion:'26'\ntargetSdkVersion:'35'\nnative-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'\n"
+        for badging,signer,valid in ((good,p.FP,True),(good.replace("38","37"),p.FP,False),(good.replace(" 'x86_64'",""),p.FP,False),(good,"0"*64,False)):
+            with patch.object(p.subprocess,"check_output",side_effect=[badging,"Signer #1 certificate SHA-256 digest: "+signer+"\n"]):
+                if valid:p.verify_native_identity(pathlib.Path("fixture.apk"),38,"0.1.6-native",signed=True)
+                else:
+                    with self.assertRaises(RuntimeError):p.verify_native_identity(pathlib.Path("fixture.apk"),38,"0.1.6-native",signed=True)
 
     def test_apk31_exact_test_only_evidence(self):
         raw=base64.b64decode("UEsDBBQACAAIAKMGjl0AAAAAAAAAAAAAAAALAAAAcmVwb3J0Lmpzb25VUj2P2zAM3fMrHjwH6J6brh1uuAI3FoeiAyPRtnoqqVKU06Dofy9kx+l11BP4Psj3+wAMY/rlzXg4wa3xsUNlvtYUKA8njJTrBhpTflKdMv8HO1evwwlfD0AftbSQM6qTeSuIXEtyhhZPKpQh5GlhnC3FiTFSys24giSiCS2UMp0z4wufnz4/QBSBZKEKNbBMSRjGPxtXH46bYuRMV447caDS4+Dx0zOKcWVbuO4zHLsx5yOMv3Po7zCTTAzTnCvOFN5QaeR8fUArkZztva1d041iugXKOiX5x5dkoZwignFk8UR5C1fYalodbP+ubyzw2bRNM35oeMNCLd9j7TmCipvmCpWbVGejELSJH9/JrPjH15dncPcmE4qpb6bOPKoxkpR2F6hca9LuvLoaR9DY0xpnpYhL8lmbo1CtF7W4T922/PLYfEagnNeVbekrLqYyQS1NST6sm15dGZdM1zvn2o1u0FgiG9tOfjtwN9C/b+VAVK4Q9X7PhcX39BBa0kT9Dr0eWSdtPhyAb2szu37r1Rx6CI7D4c9fUEsHCKoJPKuZAQAA8QIAAFBLAQItAxQACAAIAKMGjl2qCTyrmQEAAPECAAALAAAAAAAAAAAAIACkgQAAAAByZXBvcnQuanNvblBLBQYAAAAAAQABADkAAADSAQAAAAA=")

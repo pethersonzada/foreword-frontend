@@ -1,7 +1,7 @@
 name: APK34 clear flow validation (unsigned)
 on:
   push:
-    branches: [design/apk34-clear-flow]
+    branches: [main]
     paths: ['apps/android/**','.github/workflows/apk34-clear-flow.yml']
   workflow_dispatch:
 permissions:

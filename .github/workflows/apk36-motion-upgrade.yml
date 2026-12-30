@@ -1,7 +1,7 @@
 name: APK36 isolated emulator upgrade (no production signing)
 on:
   push:
-    branches: [release/apk36-motion]
+    branches: [main]
     paths: ['.github/workflows/apk36-motion-upgrade.yml']
   workflow_dispatch:
 permissions:

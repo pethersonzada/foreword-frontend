@@ -1,7 +1,7 @@
 name: Browser storyboard recovery acceptance
 on:
   push:
-    branches: [test/web-preview-e2e-20261218]
+    branches: [main]
   pull_request:
     branches: [main]
 permissions:

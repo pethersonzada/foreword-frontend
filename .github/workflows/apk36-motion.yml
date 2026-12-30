@@ -1,7 +1,7 @@
 name: Foreword 37 validation (unsigned)
 on:
   push:
-    branches: [release/foreword-37]
+    branches: [main]
     paths: ['apps/android/**','brand/**','scripts/**','web/public/**','.github/workflows/apk36-motion.yml']
   workflow_dispatch:
 permissions:

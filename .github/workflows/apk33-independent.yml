@@ -1,7 +1,7 @@
 name: APK33 independent owner release candidate (unsigned)
 on:
   push:
-    branches: [release/apk33-independent]
+    branches: [main]
     paths: ['apps/android/**','.github/workflows/apk33-independent.yml']
   workflow_dispatch:
 permissions:

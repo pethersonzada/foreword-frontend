@@ -1,7 +1,7 @@
 name: Diagnose signed production Google login
 on:
   push:
-    branches: [feat/android-native-ui]
+    branches: [main]
     paths: ['infra/ci/google-production-check.py','.github/workflows/google-production-check.yml']
   workflow_dispatch:
 permissions:

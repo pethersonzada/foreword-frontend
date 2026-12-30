@@ -1,7 +1,7 @@
 name: Ubuntu 22.04 offline signing compatibility
 on:
   push:
-    branches: [feat/cinema-engine-v2]
+    branches: [main]
     paths: ['.github/workflows/ubuntu22-signing.yml','deploy/android/prepare-owner-release.sh']
 permissions:
   contents: read

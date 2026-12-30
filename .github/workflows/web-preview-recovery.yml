@@ -1,7 +1,7 @@
 name: Web storyboard preview recovery
 on:
   push:
-    branches: [fix/web-storyboard-preview-recovery]
+    branches: [main]
 permissions:
   contents: read
 jobs:

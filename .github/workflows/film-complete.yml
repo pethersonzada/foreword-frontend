@@ -1,7 +1,7 @@
 name: Complete film and audiovisual verification
 on:
   push:
-    branches: [internal-sprint-final]
+    branches: [main]
     paths:
       - 'web/**'
       - '.github/workflows/film-complete.yml'

@@ -1,7 +1,7 @@
 name: Foreword 37 publisher regression
 on:
   push:
-    branches: [fix/foreword37-preserve-reviewed-apk]
+    branches: [main]
     paths:
       - 'deploy/android/owner-foreword37.py'
       - 'deploy/android/owner-native33.py'

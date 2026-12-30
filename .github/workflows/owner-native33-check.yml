@@ -1,7 +1,7 @@
 name: Owner APK33 procedure checks (no deployment)
 on:
   push:
-    branches: [feat/android-native-ui]
+    branches: [main]
     paths: ['deploy/android/owner-native33.py','.github/workflows/owner-native33-check.yml']
 permissions:
   contents: read

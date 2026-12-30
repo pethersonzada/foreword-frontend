@@ -1,7 +1,7 @@
 name: Multiprovider studio validation
 on:
   push:
-    branches: [feat/google-oidc]
+    branches: [main]
 permissions:
   contents: read
 jobs:

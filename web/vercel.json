@@ -1,12 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
-      "internal-sprint-final": false,
-      "feat/multiprovider-zero": false,
-      "feat/byok-accounts": false,
-      "feat/google-oidc": false,
-      "feat/impeccable-ux-overhaul": false,
-      "feat/cinema-engine-v2": false
+      "main": true
     }
   },
   "rewrites": [

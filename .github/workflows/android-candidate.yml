@@ -1,7 +1,7 @@
 name: Android private candidate APK
 on:
   push:
-    branches: [feat/cinema-engine-v2]
+    branches: [main]
     paths: ['web/android-oauth-return.html','web/android-source/**','deploy/android/ci/**','web/capacitor.config.json','web/studio/**','web/studio.html','web/oauth-google.html','web/index.html','.github/workflows/android-candidate.yml']
   workflow_dispatch:
     inputs:

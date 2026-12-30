@@ -1,7 +1,7 @@
 name: APK33 current API read-only release preflight
 on:
   push:
-    branches: [release/apk33-independent]
+    branches: [main]
     paths: ['.github/workflows/apk33-current-api-check.yml']
 permissions:
   contents: read

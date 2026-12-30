@@ -1,7 +1,7 @@
 name: Foreword 37 isolated emulator upgrade (no production signing)
 on:
   push:
-    branches: [release/foreword-37]
+    branches: [main]
     paths: ['.github/workflows/apk37-motion-upgrade.yml']
   workflow_dispatch:
 permissions:

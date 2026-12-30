@@ -1,7 +1,7 @@
 name: AVC FP32 gated Android integration
 on:
   push:
-    branches: [test/avc-fp32-integration]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

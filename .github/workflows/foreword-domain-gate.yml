@@ -1,7 +1,7 @@
 name: Foreword domain migration gate
 on:
   push:
-    branches: [release/foreword-37]
+    branches: [main]
     paths:
       - 'infra/ci/foreword-cors-gate.py'
       - '.github/workflows/foreword-domain-gate.yml'

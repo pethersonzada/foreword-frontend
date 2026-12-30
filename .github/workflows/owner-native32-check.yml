@@ -1,7 +1,7 @@
 name: Validate owner APK32 release procedure (no build)
 on:
   push:
-    branches: [feat/android-native-ui]
+    branches: [main]
     paths: ['deploy/android/owner-native32.py','.github/workflows/owner-native32-check.yml']
   workflow_dispatch:
 permissions:

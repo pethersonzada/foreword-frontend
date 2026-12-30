@@ -1,7 +1,7 @@
 name: Visual review — charcoal studio
 on:
   push:
-    branches: [feat/impeccable-ux-overhaul]
+    branches: [main]
     paths: ['web/studio.html','web/studio/**','web/visual-review/**','DESIGN.md','.github/workflows/visual-review.yml']
   workflow_dispatch:
 permissions:

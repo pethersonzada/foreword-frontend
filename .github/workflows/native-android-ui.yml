@@ -299,14 +299,17 @@ jobs:
           grep -Fx 'atelier=43cfb04ebe3e9cfbb54d86bd18bef5ebc766adb2' revisions.txt
       - name: Prepare exactly pinned render stack
         run: bash infra/ci/setup-isolated-backend.sh
-      - name: Setup emulator SDK
-        run: |
-          bash infra/ci/setup-sdk.sh "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
-          bash infra/ci/check-sdk.sh
       - name: Same-runner cinema baseline without emulator
         continue-on-error: true
         run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json cinema-720 benchmark/isolated-cinema720
+      - name: Setup emulator SDK
+        id: benchmark_sdk
+        continue-on-error: true
+        run: |
+          bash infra/ci/setup-sdk.sh "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+          bash infra/ci/check-sdk.sh
       - name: Start identical two-core software-rendered Android emulator
+        if: steps.benchmark_sdk.outcome == 'success'
         run: |
           set -euo pipefail
           mkdir -p benchmark
@@ -322,9 +325,11 @@ jobs:
           test "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1
           adb shell input keyevent 82
       - name: Same board and cinema settings with emulator running
+        if: steps.benchmark_sdk.outcome == 'success'
         continue-on-error: true
         run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json cinema-720 benchmark/emulator-cinema720
       - name: Existing economy profile comparison (not a candidate quality change)
+        if: steps.benchmark_sdk.outcome == 'success'
         continue-on-error: true
         run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json economy-720 benchmark/emulator-economy720
       - name: Verify all benchmark cases completed
@@ -332,8 +337,14 @@ jobs:
         run: |
           set -euo pipefail
           timeout 10 adb emu kill || true
-          cp native-evidence/revisions.txt benchmark/revisions.txt
-          for condition in isolated-cinema720 emulator-cinema720 emulator-economy720; do
+          mkdir -p benchmark
+          cp captured/native-evidence/revisions.txt benchmark/revisions.txt
+          for condition in isolated-cinema720; do
+            test "$(cat "benchmark/$condition/exit-status.txt")" = 0
+            test -s "benchmark/$condition/candidate.mp4"
+          done
+          test "${{ steps.benchmark_sdk.outcome }}" = success
+          for condition in emulator-cinema720 emulator-economy720; do
             test "$(cat "benchmark/$condition/exit-status.txt")" = 0
             test -s "benchmark/$condition/candidate.mp4"
           done

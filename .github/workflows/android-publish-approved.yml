@@ -81,8 +81,8 @@ jobs:
       - name: Verify restricted publisher refuses invalid publication
         shell: bash
         env:
-          KEY: ${{ secrets.AVC_ANDROID_PUBLISH_SSH_KEY }}
-          HOSTS: ${{ secrets.AVC_ANDROID_PUBLISH_KNOWN_HOSTS }}
+          KEY: ${{ secrets.FOREWORD_ANDROID_PUBLISH_SSH_KEY || secrets.AVC_ANDROID_PUBLISH_SSH_KEY }}
+          HOSTS: ${{ secrets.FOREWORD_ANDROID_PUBLISH_KNOWN_HOSTS || secrets.AVC_ANDROID_PUBLISH_KNOWN_HOSTS }}
         run: |
           set +x
           set -euo pipefail
@@ -110,8 +110,8 @@ jobs:
       - name: Execute fixed restricted publication
         shell: bash
         env:
-          KEY: ${{ secrets.AVC_ANDROID_PUBLISH_SSH_KEY }}
-          HOSTS: ${{ secrets.AVC_ANDROID_PUBLISH_KNOWN_HOSTS }}
+          KEY: ${{ secrets.FOREWORD_ANDROID_PUBLISH_SSH_KEY || secrets.AVC_ANDROID_PUBLISH_SSH_KEY }}
+          HOSTS: ${{ secrets.FOREWORD_ANDROID_PUBLISH_KNOWN_HOSTS || secrets.AVC_ANDROID_PUBLISH_KNOWN_HOSTS }}
           TOKEN: ${{ github.token }}
         run: |
           set +x

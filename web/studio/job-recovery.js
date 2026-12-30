@@ -79,6 +79,7 @@ export async function waitJob(api,body,status,signal,{resumeId,idempotencyKey,lo
         throw issue('Cancelamento não confirmado. Consulte o histórico.',id,true);
       }catch(e){if(e?.jobWait)throw e;throw issue('Não foi possível confirmar o cancelamento. Consulte o histórico.',id,true);}
     }
+    if(signal?.aborted&&id&&!terminal.has(job?.status))throw issue('Acompanhamento interrompido. A tarefa permanece no servidor; retome o pedido ou consulte o histórico.',id,true);
     throw error;
   }
 }

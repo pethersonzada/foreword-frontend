@@ -26,6 +26,13 @@ test('only explicit cancellation sends cancellation mutation',async()=>{
     assert.deepEqual(paths,explicit?['/api/jobs','/api/jobs/job-1/cancel']:['/api/jobs']);
   }
 });
+test('navigation abort after job acknowledgement resumes directly without submitting or cancelling',async()=>{
+  const tracker=createJobTracker({keyFactory:()=>key});const c=new AbortController(),paths=[];
+  const api=async p=>{paths.push(p);if(p==='/api/jobs'){c.abort();return queue;}return done;};
+  await assert.rejects(tracker.run(api,{},()=>{},c.signal,opt),e=>e.recoverable&&e.jobId===queue.id);
+  assert.equal(await tracker.run(api,{},()=>{},undefined,opt),done);
+  assert.deepEqual(paths,['/api/jobs','/api/jobs/'+queue.id]);
+});
 test('cleared tracker cannot access subsequent session or deliver status',async()=>{
   const tracker=createJobTracker({keyFactory:()=>key});let release;const paths=[];
   const result=tracker.run(async p=>{paths.push(p);return new Promise(r=>release=r);},{},()=>assert.fail('stale status'),undefined,opt);

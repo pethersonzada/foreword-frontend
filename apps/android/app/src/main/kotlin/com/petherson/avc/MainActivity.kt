@@ -220,6 +220,10 @@ internal fun NativeUi(draft: DraftViewModel = viewModel(), api: ProductionReposi
                     }
                 }
                 LaunchedEffect(id){android.util.Log.w("Foreword-stage","workspace_active_recomposed")}
+                // Each stage must have its own composition identity. The saveable-state
+                // provider alone does not reset ordinary remember state in RemoteList,
+                // which could leave the storyboard visible after returning to the script.
+                key(id) {
                 retained.SaveableStateProvider(id ?: "empty"){
                     CompositionLocalProvider(LocalProductionFooter provides actions,LocalScriptReviewFooter provides scriptActions){
                         Page("Produção",onBack={previous()},backLabel=if(position>0)"Voltar à etapa anterior" else "Voltar ao Estúdio",compactHeader=true,
@@ -231,6 +235,7 @@ internal fun NativeUi(draft: DraftViewModel = viewModel(), api: ProductionReposi
                             else EmptyStudio("Produção indisponível","Volte ao Estúdio e selecione uma produção.")
                         }
                     }
+                }
                 }
             }
             composable(Tab.Projects.route) {

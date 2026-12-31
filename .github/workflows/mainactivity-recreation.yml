@@ -116,7 +116,7 @@ jobs:
           timeout 300 adb shell am instrument -w -r -e class com.petherson.avc.ActualMainActivityTest com.petherson.avc.nativepreview.test/androidx.test.runner.AndroidJUnitRunner | tee native-evidence/activity-instrumentation.txt
           status=${PIPESTATUS[0]}
           set -e
-          for name in activity-provider.png activity-outline-recreated.png activity-storyboard-recreated.png activity-reopened.png activity-result.txt; do
+          for name in activity-provider.png activity-provider-failure.png activity-provider-diagnostic.txt activity-outline-recreated.png activity-storyboard-recreated.png activity-reopened.png activity-result.txt; do
             if adb shell run-as com.petherson.avc.nativepreview test -f "files/$name"; then adb exec-out run-as com.petherson.avc.nativepreview cat "files/$name" > "native-evidence/$name"; fi
           done
           adb shell run-as com.petherson.avc.nativepreview ls files | tr -d '\r' | grep '^editor-' | while read -r name; do

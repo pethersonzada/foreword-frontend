@@ -108,7 +108,8 @@ try{
           encoderDrainMs+=performance.now()-then;
           if(metrics.length%30===0||metrics.length===frames.length){
             const now=performance.now();
-            console.log(`AVC_RENDER frames_progress done=${metrics.length} total=${frames.length} elapsed_ms=${Math.round(now-begun)} drain_ms=${Math.round(encoderDrainMs)} capture_ms=${Math.round(captureBatchMs)} delta_ms=${Math.round(now-lastProgress)}`);
+            console.log(`AVC_RENDER frames_progress done=${metrics.length} total=${frames.length} elapsed_ms=${Math.round(now-begun)} drain_ms=${Math.round(encoderDrainMs)}`);
+            console.log(`AVC_DIAGNOSTIC capture_ms=${Math.round(captureBatchMs)} delta_ms=${Math.round(now-lastProgress)}`);
             lastProgress=now;
           }
         }

@@ -11,40 +11,11 @@ import {localProfile,assertFrameBudget,validateAdapterSpeech} from './render-res
 
 const yieldToBrowser = () => new Promise(resolve => setTimeout(resolve, 0));
 
-// Keep export recoverable if a browser-side voice inference stops responding.
-async function predictLine(session, text, signal, voiceId) {
-  signal.throwIfAborted();
-  let timer;
-  let onAbort;
-  const interruption = new Promise((_, reject) => {
-    onAbort = () => reject(signal.reason);
-    signal.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => reject(new Error('A voz excedeu o tempo de resposta.')), 90_000);
-  });
-  try {
-    return await Promise.race([session.predict(text), interruption]);
-  } catch (error) {
-    signal.throwIfAborted();
-    const recovery = voiceId === 'pt_BR-edresson-low'
-      ? 'Selecione Faber em Voz, duração e ambiente e tente novamente.'
-      : 'Tente exportar novamente ou escolha outra voz.';
-    throw new Error('Falha na narração. ' + recovery, { cause: error });
-  } finally {
-    clearTimeout(timer);
-    signal.removeEventListener('abort', onAbort);
-  }
-}
-
 async function narrate(board, progress, signal, options) {
   const plan=planSpeech(board,options.voiceId);
   const decoder=new OfflineAudioContext(1,1,AUDIO_RATE);
   const render=async (worker, replacement)=>{
-    let session;
-    if(!worker){
-      const {voice}=await import('./speech.js');
-      session=await voice(progress,plan[0].voiceId);
-    }
-    const clips=[];
+    const clips=[],metrics=[];
     for(const [index,line] of plan.entries()){
       signal.throwIfAborted();
       const voiceId=replacement??line.voiceId;
@@ -57,23 +28,19 @@ async function narrate(board, progress, signal, options) {
       const started=performance.now();
       let timing=null;
       let bytes;
-      if(worker){
-        const result=await worker.predict({...line,voiceId},signal);
-        if(worker===options.voiceAdapter)validateAdapterSpeech(result,voiceId);
-        const {encodeWave}=await import('./voice-kokoro.js');
-        bytes=encodeWave(result.pcm,result.rate);
-        timing=result.timing;
-      }else{
-        const wav=await predictLine(session,line.spoken,signal,line.voiceId);
-        bytes=await wav.arrayBuffer();
-      }
+      const result=await worker.predict({...line,voiceId},signal);
+      if(worker===options.voiceAdapter)validateAdapterSpeech(result,voiceId);
+      const {encodeWave}=await import('./voice-kokoro.js');
+      bytes=encodeWave(result.pcm,result.rate);
+      timing=result.timing;
       const audio=await decoder.decodeAudioData(bytes);
       const stats={index,voice:voiceId,
         seconds:audio.duration,ms:performance.now()-started,tokens:timing?.length??0};
       console.info('VOICE_METRICS',JSON.stringify(stats));
-      options.onVoice?.(stats);
+      metrics.push(stats);
       clips.push({audio,timing});
     }
+    metrics.forEach(stats=>options.onVoice?.(stats));
     return clips;
   };
   // Explicit trusted adapter supplied by a worker host, never from the storyboard.
@@ -82,7 +49,7 @@ async function narrate(board, progress, signal, options) {
     finally{await options.voiceAdapter.close?.();}
   }
   const kokoro=BR_VOICES.includes(plan[0].voiceId);
-  if(!kokoro&&plan[0].voiceId!==PIPER_RETRAINED)return render(null);
+  if(!kokoro&&plan[0].voiceId!==PIPER_RETRAINED)throw Error('Voz não verificada.');
   const {startKokoro}=await import('./voice-kokoro.js');
   const worker=startKokoro();
   try{

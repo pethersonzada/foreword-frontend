@@ -1,6 +1,6 @@
 export const BR_VOICES = ['pf_dora','pm_alex','pm_santa'];
-export const PIPER_DEFAULT = 'pt_BR-faber-medium';
 export const PIPER_RETRAINED = 'piper-faber-2026';
+export const PIPER_DEFAULT = PIPER_RETRAINED;
 const defaults = ['pf_dora','pm_alex','pm_santa','pf_dora'];
 const styles = {
   neutral:[1,0], suspense:[.91,300], curiosity:[.97,120], urgent:[1.06,35],
@@ -22,7 +22,12 @@ export function validateVoiceDirection(value) {
 
 export function planSpeech(board, requested) {
   const directed=board.version===2;
-  const engine=!requested||requested==='auto' ? (directed?'kokoro':PIPER_DEFAULT) : requested;
+  // The prior Faber ID persists in old settings; map it only to the reviewed revision.
+  // Edresson low has no verified compatible training chain. Require a new choice.
+  const engine=!requested||requested==='auto' ? (directed?'kokoro':PIPER_DEFAULT)
+    : requested==='pt_BR-faber-medium' ? PIPER_RETRAINED : requested;
+  if(!['kokoro',PIPER_RETRAINED,...BR_VOICES].includes(engine))
+    throw Error('Voz legada ou não verificada. Selecione Piper Faber 2026 ou Automática.');
   return board.scenes.flatMap(scene=>scene.lines.map((text,i)=>{
     const beat=scene.blocking?.[i];
     const speaker=beat?.speaker;
@@ -46,4 +51,13 @@ export function vocalPhrases(text, pauseMs) {
   if(!pauseMs)return [clean];
   return [...new Intl.Segmenter('pt-BR',{granularity:'sentence'}).segment(clean)]
     .map(part=>part.segment.trim()).filter(Boolean);
+}
+
+// Attribution reflects the successful synthesis attempt, not the preference in the UI.
+export function voiceAttribution(voices) {
+  const used=[...new Set(voices)];
+  const notices=[];
+  if(used.some(id=>BR_VOICES.includes(id)))notices.push('Kokoro-82M · Apache-2.0 · https://huggingface.co/hexgrad/Kokoro-82M');
+  if(used.includes(PIPER_RETRAINED))notices.push('Piper Faber · OHF Voice Datasets CC0; Hi-Fi TTS, Cori Samuel (reader 92), CC BY 4.0 · https://www.openslr.org/109/ · https://creativecommons.org/licenses/by/4.0/ · revisão 787e2bde51f316fdd6727dbe37b765f37c766413');
+  return notices.join(' | ');
 }

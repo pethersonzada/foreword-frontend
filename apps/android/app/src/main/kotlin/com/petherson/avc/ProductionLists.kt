@@ -422,8 +422,10 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
     val name=when(provider.id){"groq"->"Groq";"openrouter"->"OpenRouter";"cerebras"->"Cerebras";else->provider.id}
     var expanded by remember{mutableStateOf(false)}
     var keyValue by remember{mutableStateOf("")} // Never save secrets in rememberSaveable or logs.
-    var models by remember{mutableStateOf(provider.models.toSet())}
-    var enabled by remember{mutableStateOf(provider.enabled)}
+    val unavailableModels=provider.models.filterNot{it in provider.allowed_models}
+    val eligibleModels=provider.models.filter{it in provider.allowed_models}.toSet()
+    var models by remember{mutableStateOf(eligibleModels)}
+    var enabled by remember{mutableStateOf(provider.enabled&&eligibleModels.isNotEmpty())}
     var attested by remember{mutableStateOf(provider.free_attested)}
     var trial by remember{mutableStateOf(provider.trial_until.orEmpty())}
     var busy by remember{mutableStateOf(false)}
@@ -448,6 +450,7 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                     singleLine=true,visualTransformation=PasswordVisualTransformation(),
                     keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
                 Text("Modelos disponíveis",style=MaterialTheme.typography.titleMedium)
+                if(unavailableModels.isNotEmpty())Text("Modelos antigos não estão mais disponíveis. Salve a configuração para remover essas seleções.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                 Text("Selecione até dois modelos autorizados. Desmarcar todos desativa o provedor, sem apagar a chave salva.",style=MaterialTheme.typography.bodySmall)
                 if(provider.configured)Text("Deixe a nova chave vazia para manter a credencial atual. Validar o modelo é uma operação separada.",style=MaterialTheme.typography.bodySmall)
                 Text("Os limites mostrados são locais, não garantem a cota oficial do serviço.",style=MaterialTheme.typography.bodySmall)

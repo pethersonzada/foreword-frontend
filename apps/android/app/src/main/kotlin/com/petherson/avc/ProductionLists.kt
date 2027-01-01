@@ -449,7 +449,7 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                     keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
                 Text("Modelos disponíveis",style=MaterialTheme.typography.titleMedium)
                 provider.allowed_models.forEach{model->
-                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(model in models,enabled=!busy,role=Role.Checkbox,
+                    Row(Modifier.fillMaxWidth().testTag("provider-model-"+provider.id+"-"+model).heightIn(min=48.dp).toggleable(model in models,enabled=!busy,role=Role.Checkbox,
                         onValueChange={checked->
                             if(checked&&models.size<2)models=models+model
                             else if(!checked){models=models-model;if(models.isEmpty())enabled=false}

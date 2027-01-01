@@ -25,7 +25,7 @@ if (( ${#packages[@]} )); then
   printf 'Installing missing dependencies: %s\n' "${packages[*]}"
   printf 'Package mirror: %s\n' "$(grep -m1 -E '^(URIs:|deb )' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true)"
   sudo timeout --kill-after=10s 120s apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=35 -o Acquire::https::Timeout=35 update -qq
-  sudo timeout --kill-after=10s 600s env DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends -o Acquire::Retries=2 -o Acquire::http::Timeout=35 -o Acquire::https::Timeout=35 -o DPkg::Lock::Timeout=15 install "${packages[@]}"
+  sudo timeout --kill-after=10s 600s env DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Use-Pty=0 -y --no-install-recommends -o Acquire::Retries=2 -o Acquire::http::Timeout=35 -o Acquire::https::Timeout=35 -o DPkg::Lock::Timeout=15 install "${packages[@]}"
 fi
 for tool in ffprobe ffmpeg; do
   command -v "$tool" || { printf 'Missing dependency after installation: %s\n' "$tool" >&2; exit 1; }

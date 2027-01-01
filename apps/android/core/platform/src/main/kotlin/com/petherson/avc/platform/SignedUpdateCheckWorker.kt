@@ -3,6 +3,8 @@ package com.petherson.avc.platform
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import androidx.work.BackoffPolicy
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
 /** Checks signed metadata only; download and installation remain user-initiated. */

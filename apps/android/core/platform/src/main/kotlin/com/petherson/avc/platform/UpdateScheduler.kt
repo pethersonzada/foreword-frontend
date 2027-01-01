@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.BackoffPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
@@ -23,7 +24,8 @@ object UpdateScheduler {
             if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
         ).build()
         val request = PeriodicWorkRequestBuilder<SignedUpdateCheckWorker>(interval, TimeUnit.DAYS)
-            .setConstraints(constraints).build()
+            .setConstraints(constraints)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
         manager.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 }

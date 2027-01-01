@@ -143,7 +143,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             Switch(current.auto,onCheckedChange=null,enabled=!busy && !current.pendingInstall)
         }
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("updates-wifi").toggleable(current.wifi, enabled = !busy && !current.pendingInstall, role=Role.Switch,
-            onValueChange={ value -> action { offer=null; ready=false; progress=0f; client.configure(current.channel,current.auto,value) } }),
+            onValueChange={ value -> action { checkedCurrent=false; offer=null; ready=false; paused=false; progress=0f; client.configure(current.channel,current.auto,value) } }),
             verticalAlignment = Alignment.CenterVertically) {
             Text("Baixar somente por Wi-Fi",Modifier.weight(1f))
             Switch(current.wifi,onCheckedChange=null,enabled=!busy && !current.pendingInstall)

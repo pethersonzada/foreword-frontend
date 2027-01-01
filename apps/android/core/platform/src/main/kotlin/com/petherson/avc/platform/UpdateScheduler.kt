@@ -1,0 +1,29 @@
+package com.petherson.avc.platform
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
+
+/** One periodic request for the installed application; no APK is installed in background. */
+object UpdateScheduler {
+    internal const val WORK = "foreword-signed-update-check"
+    fun sync(context: Context, enabled: Boolean, frequency: String, wifiOnly: Boolean) {
+        val manager = WorkManager.getInstance(context)
+        if (!enabled || context.packageName != NativeUpdateProtocol.PACKAGE) {
+            manager.cancelUniqueWork(WORK)
+            return
+        }
+        require(frequency == "daily" || frequency == "weekly")
+        val interval = if (frequency == "daily") 1L else 7L
+        val constraints = Constraints.Builder().setRequiredNetworkType(
+            if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+        ).build()
+        val request = PeriodicWorkRequestBuilder<SignedUpdateCheckWorker>(interval, TimeUnit.DAYS)
+            .setConstraints(constraints).build()
+        manager.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
+    }
+}

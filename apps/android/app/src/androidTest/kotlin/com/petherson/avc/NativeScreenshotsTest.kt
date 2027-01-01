@@ -125,6 +125,19 @@ class NativeScreenshotsTest {
         }
     }
 
+    @Test fun accountTabAlwaysReturnsToRoot() {
+        compose.setContent { AtelierTheme { NativeUi(api=ScreenshotRepository(),account=Account("fixture","demo")) } }
+        compose.onNodeWithText("Conta").performClick()
+        compose.onNodeWithText("Perfil").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Voltar para Minha conta").assertIsDisplayed()
+        compose.onNodeWithText("Conta").performClick()
+        compose.onNodeWithText("Minha conta").assertIsDisplayed()
+        compose.onNodeWithText("Perfil").performScrollTo().performClick()
+        compose.onNodeWithText("Criar").performClick()
+        compose.onNodeWithText("Conta").performClick()
+        compose.onNodeWithText("Minha conta").assertIsDisplayed()
+    }
+
     @Test fun deviceRenderingIsAvailableWithoutRemoteWorker() {
         compose.setContent {
             AtelierTheme {

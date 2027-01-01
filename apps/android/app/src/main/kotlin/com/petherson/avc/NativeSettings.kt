@@ -158,7 +158,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
         }
         if (!production) Text("O preview não consulta nem instala atualizações de produção.")
         offer?.let { item ->
-            Text(item.versionName,style=MaterialTheme.typography.titleMedium)
+            Text("Nova versão: ${item.versionName} (${item.versionCode})",style=MaterialTheme.typography.titleMedium)
             Text("Tamanho: " + android.text.format.Formatter.formatFileSize(ctx,item.size),style=MaterialTheme.typography.bodySmall)
             if (item.critical) Text("Atualização crítica",style=MaterialTheme.typography.labelLarge)
             Text(item.changelog)

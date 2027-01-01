@@ -97,7 +97,7 @@ try{
           const bytes=Buffer.from(image.split(',')[1],'base64');
           metrics.push(data);
           if(keyframes.has(f)){
-            const full=vid+'-frame-'+String(f).padStart(4,'0')+'.webp';
+            const full=vid+'-frame-'+String(f).padStart(4,'0')+(captureCodec==='jpeg'?'.jpg':'.webp');
             await fs.writeFile(full,bytes);saved.push(path.basename(full));
           }
           const then=performance.now();

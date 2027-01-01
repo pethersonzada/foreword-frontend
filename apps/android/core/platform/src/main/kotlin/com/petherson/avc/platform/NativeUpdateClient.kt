@@ -76,7 +76,9 @@ class NativeUpdateClient(context: Context) {
             val installed = info()
             UpdateSettings(version(installed),installed.versionName.orEmpty(),channel(),prefs.getBoolean("auto",false),
                 prefs.getBoolean("wifi",true),prefs.getString("history","").orEmpty(),pending(),
-                prefs.getLong("lastSuccessfulCheck_"+channel(),0L),prefs.getString("frequency","daily") ?: "daily")
+                prefs.getLong("lastSuccessfulCheck_"+channel(),0L),prefs.getString("frequency","daily") ?: "daily").also {
+                if (it.auto) UpdateScheduler.sync(ctx,true,it.frequency,it.wifi)
+            }
         }
     }
     suspend fun configure(channel: String, auto: Boolean, wifi: Boolean) = lock.withLock {

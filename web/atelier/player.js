@@ -171,7 +171,8 @@ export async function createAtelier(plan=sample,options={}){
   }
   // Snapshot each rendered frame before drawing the next one, while Chromium
   // encodes earlier snapshots asynchronously. Keep the queue strictly bounded.
-  async function captureBatch(requests){
+  async function captureBatch(requests,{type="image/webp",quality=.92}={}){
+    if(!["image/webp","image/jpeg"].includes(type)||quality<.8||quality>.95)throw Error("Formato de captura inválido");
     if(!Array.isArray(requests)||requests.length<1||requests.length>4)
       throw Error('Lote de captura inválido');
     const started=performance.now(), pending=[];
@@ -181,13 +182,13 @@ export async function createAtelier(plan=sample,options={}){
         const submitted=performance.now();
         pending.push(new Promise((resolve,reject)=>{
           canvas.toBlob(blob=>{
-            if(!blob||blob.type!=='image/webp'){reject(Error('Captura WebP indisponível'));return;}
+            if(!blob||blob.type!==type){reject(Error('Captura WebP indisponível'));return;}
             const readbackMs=performance.now()-submitted;
             const reader=new FileReader();
             reader.onerror=()=>reject(Error('Falha ao ler captura WebP'));
             reader.onload=()=>resolve({...data,image:reader.result,readbackMs});
             reader.readAsDataURL(blob);
-          },'image/webp',.92);
+          },type,quality);
         }));
       }
     }catch(error){await Promise.allSettled(pending);throw error;}

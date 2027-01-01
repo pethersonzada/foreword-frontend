@@ -132,6 +132,12 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
                     label = { Text(if (channel == "stable") "Estável" else "Experimental") })
             }
         }
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("updates-auto").toggleable(current.auto, enabled = !busy && !current.pendingInstall, role=Role.Switch,
+            onValueChange={ value -> action { client.configure(current.channel,value,current.wifi) } }),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Verificar atualizações automaticamente",Modifier.weight(1f))
+            Switch(current.auto,onCheckedChange=null,enabled=!busy && !current.pendingInstall)
+        }
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("updates-wifi").toggleable(current.wifi, enabled = !busy && !current.pendingInstall, role=Role.Switch,
             onValueChange={ value -> action { offer=null; ready=false; progress=0f; client.configure(current.channel,current.auto,value) } }),
             verticalAlignment = Alignment.CenterVertically) {

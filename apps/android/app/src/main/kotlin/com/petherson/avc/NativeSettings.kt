@@ -146,7 +146,10 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             Text("Tamanho: " + android.text.format.Formatter.formatFileSize(ctx,item.size),style=MaterialTheme.typography.bodySmall)
             if (item.critical) Text("Atualização crítica",style=MaterialTheme.typography.labelLarge)
             Text(item.changelog)
-            if (busy || ready || progress > 0f) LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth())
+            if (downloading || ready || progress > 0f) {
+                LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth())
+                Text(if (ready) "APK verificado" else if (progress >= 1f && downloading) "Verificando integridade…" else "${(progress * 100).toInt()}% baixado",style=MaterialTheme.typography.bodySmall)
+            }
             SecondaryButton(enabled=!busy && !ready && !current.pendingInstall,onClick={action {
                 downloading = true
                 client.download { received,total ->

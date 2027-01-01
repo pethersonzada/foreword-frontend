@@ -53,7 +53,7 @@ try{
     console.log(`AVC_RENDER frames_start total=${plan.frames}`);
     let child,finished;
     if(!stills){
-      child=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-framerate','30','-c:v','webp','-i','pipe:0',
+      child=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-framerate','30','-c:v',captureCodec==='jpeg'?'mjpeg':'webp','-i','pipe:0',
         '-an','-c:v','libx264','-threads','2','-preset','veryfast','-crf','19','-pix_fmt','yuv420p','-movflags','+faststart',vid+'-image.mp4'],
         {stdio:['pipe','ignore','inherit']});
       finished=once(child,'close');child.stdin.on('error',()=>{});

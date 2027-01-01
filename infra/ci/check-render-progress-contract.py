@@ -1,0 +1,20 @@
+"""Regression checks for the pinned backend progress parser."""
+from pathlib import Path
+import re
+
+renderer = Path("web/atelier/render.mjs").read_text()
+backend_pattern = re.compile(r"AVC_RENDER frames_progress done=[0-9]{1,4} total=[0-9]{1,4} elapsed_ms=[0-9]{1,10} drain_ms=[0-9]{1,10}")
+line = re.search(r"console\.log\(`(AVC_RENDER frames_progress[^\n]+)`\)", renderer)
+assert line, "Missing production frame progress line"
+template = line.group(1)
+def interpolate(done=30, total=939, elapsed=1000, drain=0):
+    value = template
+    for expression, number in [
+        ("metrics.length", done), ("frames.length", total),
+        ("Math.round(now-begun)", elapsed), ("Math.round(encoderDrainMs)", drain),
+    ]:
+        value = value.replace("${"+expression+"}", str(number))
+    assert "${" not in value, "Unrecognized expression in progress protocol"
+    return value
+assert backend_pattern.fullmatch(interpolate()), "Backend ignores progress event"
+print("Backend progress protocol: PASS")

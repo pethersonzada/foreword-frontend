@@ -26,7 +26,7 @@ import javax.net.ssl.HttpsURLConnection
 
 data class UpdateSettings(val installedCode: Long, val installedName: String, val channel: String,
     val auto: Boolean, val wifi: Boolean, val history: String, val pendingInstall: Boolean,
-    val lastSuccessfulCheck: Long)
+    val lastSuccessfulCheck: Long, val frequency: String)
 data class UpdateOffer(val versionCode: Long, val versionName: String, val sha256: String,
     val size: Long, val changelog: String, val critical: Boolean)
 enum class InstallSubmission { PERMISSION_REQUIRED, SUBMITTED }
@@ -76,7 +76,7 @@ class NativeUpdateClient(context: Context) {
             val installed = info()
             UpdateSettings(version(installed),installed.versionName.orEmpty(),channel(),prefs.getBoolean("auto",false),
                 prefs.getBoolean("wifi",true),prefs.getString("history","").orEmpty(),pending(),
-                prefs.getLong("lastSuccessfulCheck_"+channel(),0L))
+                prefs.getLong("lastSuccessfulCheck_"+channel(),0L),prefs.getString("frequency","daily") ?: "daily")
         }
     }
     suspend fun configure(channel: String, auto: Boolean, wifi: Boolean) = lock.withLock {
@@ -86,6 +86,10 @@ class NativeUpdateClient(context: Context) {
             candidate = null
             check(prefs.edit().putString("channel",channel).putBoolean("auto",auto).putBoolean("wifi",wifi).commit())
         }
+    }
+    suspend fun setFrequency(value: String) = lock.withLock {
+        require(value == "daily" || value == "weekly") { "Frequência inválida" }
+        withContext(Dispatchers.IO) { check(prefs.edit().putString("frequency",value).commit()) }
     }
     private fun connect(url: String): HttpsURLConnection {
         require(url.startsWith(origin + "/"))

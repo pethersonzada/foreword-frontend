@@ -63,6 +63,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
     var checkedCurrent by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var runningJob by remember { mutableStateOf<Job?>(null) }
+    var operation by remember { mutableStateOf("idle") }
     var downloading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -74,7 +75,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             try { block(); settings = client.settings() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { message = "Atualização indisponível. Verifique a conexão, o canal e o espaço livre." }
-            finally { busy = false; downloading = false }
+            finally { busy = false; downloading = false; operation = "idle" }
         }
     }
     // Returning from permission/settings or the system installer must refresh
@@ -113,7 +114,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         PrimaryButton(enabled = production && !busy && !current.pendingInstall,onClick={ action {
-            checkedCurrent = false; offer = null; ready=false; progress=0f
+            operation = "checking"; checkedCurrent = false; offer = null; ready=false; progress=0f
             offer = client.check()
             checkedCurrent = offer == null
             if(offer==null) message="Você já tem a versão mais recente deste canal."
@@ -165,7 +166,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
                 Text(if (ready) "APK verificado" else if (progress >= 1f && downloading) "Verificando integridade…" else "${(progress * 100).toInt()}% baixado",style=MaterialTheme.typography.bodySmall)
             }
             SecondaryButton(enabled=!busy && !ready && !current.pendingInstall,onClick={action {
-                downloading = true
+                operation = "downloading"; downloading = true
                 client.download { received,total ->
                     // State is updated on the Compose scope, not the IO thread.
                     scope.launch { progress = if(total>0) (received.toDouble()/total).toFloat().coerceIn(0f,1f) else 0f }
@@ -196,6 +197,9 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             if(history)Text(current.history,style=MaterialTheme.typography.bodySmall)
         }
     }
-    if(busy) CircularProgressIndicator()
+    if(busy) {
+        CircularProgressIndicator()
+        Text(when(operation) { "checking" -> "Consultando manifesto assinado…"; "downloading" -> "Baixando e verificando atualização…"; else -> "Processando atualização…" })
+    }
     message?.let { Text(it) }
 }

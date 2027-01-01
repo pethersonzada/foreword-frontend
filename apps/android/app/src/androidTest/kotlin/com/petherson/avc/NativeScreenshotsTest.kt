@@ -95,6 +95,7 @@ class NativeScreenshotsTest {
                     if(value) row.assertIsOn() else row.assertIsOff()
                 }
                 assertWifi(original)
+                compose.onNodeWithTag("updates-auto").assertExists()
                 // A settings change made while Android is stopped must become
                 // visible again without leaving the update screen.
                 val scenario=compose.activityRule.scenario

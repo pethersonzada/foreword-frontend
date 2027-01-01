@@ -19,6 +19,9 @@ const stills=process.argv.includes('--stills');
 // Keep detailed timer-query diagnostics opt-in. Production uses bounded async
 // capture of the same WebP snapshots, without changing resolution or encoder settings.
 const measureGpu=process.env.ATELIER_MEASURE_GPU!=='0';
+const captureCodec=process.env.ATELIER_CAPTURE_CODEC??"jpeg";
+assert.ok(["jpeg","webp"].includes(captureCodec),"Codec de captura inválido");
+const captureType=captureCodec==="jpeg"?"image/jpeg":"image/webp";
 await fs.mkdir(local,{recursive:true});
 const port=Number(process.env.ATELIER_PORT??4194);
 const server=await createServer({server:{host:'127.0.0.1',port,strictPort:true,hmr:false,watch:null}});
@@ -77,14 +80,14 @@ try{
           const data=await feature(group[0]);
           items=[data];browserElapsedMs=data.poseMs+data.submitMs+data.readbackMs;
         }else{
-          const result=await page.evaluate(requests=>window.atelier.captureBatch(requests),group.map(frameRequest));
+          const result=await page.evaluate(({requests,type})=>window.atelier.captureBatch(requests,{type,quality:.92}),{requests:group.map(frameRequest),type:captureType});
           items=result.items;browserElapsedMs=result.elapsedMs;
         }
         assert.equal(items.length,group.length);
         transferMs+=Math.max(0,performance.now()-from-browserElapsedMs);
         for(const [i,{image,...data}] of items.entries()){
           const f=group[i];
-          assert.ok(image.startsWith('data:image/webp;base64,'),'Captura WebP inválida');
+          assert.ok(image.startsWith('data:'+captureType+';base64,'),'Captura inválida');
           if(f===repeat)repeatCapture=image;
           const bytes=Buffer.from(image.split(',')[1],'base64');
           metrics.push(data);

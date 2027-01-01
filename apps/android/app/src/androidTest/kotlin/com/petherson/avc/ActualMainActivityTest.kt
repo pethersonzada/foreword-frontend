@@ -58,7 +58,23 @@ class ActualMainActivityTest {
             compose.onNodeWithText("Ativar provedor").performScrollTo().performClick()
             compose.onNodeWithText("Confirmo que a conta está limitada ao uso gratuito.").performScrollTo().performClick()
             compose.onNodeWithText("Salvar configuração").performScrollTo().performClick()
-            compose.waitUntil(timeoutMillis=30000){compose.onAllNodes(hasText("Configurado e ativado")).fetchSemanticsNodes().isNotEmpty()}
+            try {
+                compose.waitUntil(timeoutMillis=30000){
+                    compose.onAllNodes(hasText("Configurado e ativado")).fetchSemanticsNodes().isNotEmpty()
+                }
+            } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+                capture("provider-failure")
+                // Only record nonsecret provider state and visible UI labels, never the API key.
+                val state=runCatching { runBlocking {
+                    verification.api.providers().providers.first { it.id=="groq" }
+                } }.getOrNull()
+                val visible=listOf("Configurado e ativado","Configurado, desativado","Sem credencial","Salvar configuração","Chave de API","Nova chave (opcional)")
+                    .filter { label -> compose.onAllNodes(hasText(label)).fetchSemanticsNodes().isNotEmpty() }
+                File(files,"activity-provider-diagnostic.txt").writeText(
+                    "provider_configured=${state?.configured} provider_enabled=${state?.enabled} provider_attested=${state?.free_attested} visible_labels=${visible.joinToString("|")}\n"
+                )
+                throw failure
+            }
             val provider=runBlocking{verification.api.providers().providers.first{it.id=="groq"}}
             assertTrue(provider.enabled && provider.free_attested)
             capture("provider")

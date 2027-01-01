@@ -2,10 +2,10 @@ name: Native Android UI (no publication)
 on:
   push:
     branches: [main]
-    paths: ['apps/android/**','infra/ci/**','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**']
+    paths: ['apps/android/**','infra/ci/**','web/atelier/**','atelier-tools/**','web/package*.json','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**']
   pull_request:
     branches: [main]
-    paths: ['apps/android/**','infra/ci/**','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**']
+    paths: ['apps/android/**','infra/ci/**','web/atelier/**','atelier-tools/**','web/package*.json','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -296,7 +296,7 @@ jobs:
           sha256sum -c render-benchmark-board.sha256
           grep -Fx "frontend=$GITHUB_SHA" revisions.txt
           grep -Fx 'backend=a5887a32ddb1c814aef01d8be9a1c5d8526c2893' revisions.txt
-          grep -Fx 'atelier=43cfb04ebe3e9cfbb54d86bd18bef5ebc766adb2' revisions.txt
+          grep -Fx "atelier=$GITHUB_SHA" revisions.txt
       - name: Benchmark host preflight
         id: benchmark_host
         continue-on-error: true

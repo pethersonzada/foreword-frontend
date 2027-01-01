@@ -1,0 +1,30 @@
+// Real browser regression: the bounded queue must preserve every WebP byte,
+// frame order, camera cuts, mouth values and the invalid-request boundary.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import {createServer} from 'vite';
+import {chromium} from 'playwright';
+
+const plan=JSON.parse(await fs.readFile(new URL('./sample.json',import.meta.url)));
+const server=await createServer({server:{host:'127.0.0.1',port:4197,strictPort:true,hmr:false,watch:null}});
+let browser;
+try{
+  await server.listen();
+  browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-dev-shm-usage']});
+  const page=await browser.newPage({viewport:{width:720,height:1280},deviceScaleFactor:1});
+  await page.goto('http://127.0.0.1:4197/atelier/index.html');
+  await page.waitForFunction(()=>Boolean(window.Atelier));
+  const result=await page.evaluate(async plan=>{
+    await window.Atelier.create(plan,{architecture:'hybrid',width:720,height:1280,economy:false,backend:'webgl'});
+    const engine=window.atelier;
+    const requests=Array.from({length:12},(_,i)=>({frame:Math.floor(i*(engine.length-1)/11),mouth:(i%3)/2}));
+    const before=requests.map(({frame,mouth})=>engine.render(frame,{mouth}).image);
+    const after=[];
+    for(let i=0;i<requests.length;i+=4)after.push(...(await engine.captureBatch(requests.slice(i,i+4))).items.map(x=>x.image));
+    let oversized=false;
+    try{await engine.captureBatch(requests.slice(0,5));}catch{oversized=true;}
+    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized};
+  },plan);
+  assert.deepEqual(result,{count:12,identical:true,oversized:true});
+  console.log('PASS: 12 complete 720p WebP frames, byte-identical and ordered; oversized batch refused.');
+}finally{await browser?.close();await server.close();}

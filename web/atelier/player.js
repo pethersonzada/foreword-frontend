@@ -169,9 +169,34 @@ export async function createAtelier(plan=sample,options={}){
     return {image,contact,poseMs:posed-t,submitMs:submitted-posed,readbackMs:captured-submitted,
       rasterGpuMs:gpuMs,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
   }
+  // Snapshot each rendered frame before drawing the next one, while Chromium
+  // encodes earlier snapshots asynchronously. Keep the queue strictly bounded.
+  async function captureBatch(requests){
+    if(!Array.isArray(requests)||requests.length<1||requests.length>4)
+      throw Error('Lote de captura inválido');
+    const started=performance.now(), pending=[];
+    try{
+      for(const {frame,mouth} of requests){
+        const data=render(frame,{capture:false,mouth});
+        const submitted=performance.now();
+        pending.push(new Promise((resolve,reject)=>{
+          canvas.toBlob(blob=>{
+            if(!blob||blob.type!=='image/webp'){reject(Error('Captura WebP indisponível'));return;}
+            const readbackMs=performance.now()-submitted;
+            const reader=new FileReader();
+            reader.onerror=()=>reject(Error('Falha ao ler captura WebP'));
+            reader.onload=()=>resolve({...data,image:reader.result,readbackMs});
+            reader.readAsDataURL(blob);
+          },'image/webp',.92);
+        }));
+      }
+    }catch(error){await Promise.allSettled(pending);throw error;}
+    const items=await Promise.all(pending);
+    return {items,elapsedMs:performance.now()-started};
+  }
   const dispose=()=>{renderer.dispose();};
   render(0,{capture:false});
-  return {length:author.frames,identification,render,author,canvas,dispose};
+  return {length:author.frames,identification,render,captureBatch,author,canvas,dispose};
 }
 window.Atelier={async create(plan,options){
   const instance=await createAtelier(plan,{...options,mount:document.body});

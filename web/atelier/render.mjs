@@ -16,8 +16,8 @@ const source=JSON.parse(await fs.readFile(project,'utf8'));
 const name=path.basename(project,'.json');
 const plan=compilePlan(source);
 const stills=process.argv.includes('--stills');
-// Keep detailed timer-query diagnostics opt-in. The production entrypoint disables
-// per-frame queries; capture, scene, WebP and encoder settings are unchanged.
+// Keep detailed timer-query diagnostics opt-in. Production uses bounded async
+// capture of the same WebP snapshots, without changing resolution or encoder settings.
 const measureGpu=process.env.ATELIER_MEASURE_GPU!=='0';
 await fs.mkdir(local,{recursive:true});
 const port=Number(process.env.ATELIER_PORT??4194);
@@ -59,30 +59,47 @@ try{
     const keyframes=new Set(plan.shots.flatMap(shot=>[.19,.53,.81].map(t=>Math.min(shot.end-1,shot.first+Math.floor(t*(shot.end-shot.first))))));
     const frames=stills?[...keyframes]:Array.from({length:plan.frames},(_,i)=>i);
     let transferMs=0,encoderDrainMs=0;
-    const feature=async(frame)=>{
+    const frameRequest=frame=>{
       const time=frame/30;
       const clip=speech.find(s=>time>=s.first&&time<s.last);
-      const mouth=clip?.mouth[Math.floor((time-clip.first)*30)]??0;
-      return page.evaluate(([frame,mouth,measureGpu])=>window.atelier.render(frame,{mouth,measureGpu}),[frame,mouth,measureGpu]);
+      return {frame,mouth:clip?.mouth[Math.floor((time-clip.first)*30)]??0};
     };
+    const feature=async frame=>page.evaluate(({frame,mouth,measureGpu})=>
+      window.atelier.render(frame,{mouth,measureGpu}),{...frameRequest(frame),measureGpu});
+    const repeat=frames[Math.floor(frames.length/3)];
+    let repeatCapture;
+    const batchSize=measureGpu?1:4;
     try{
-      for(const f of frames){
-        const from=performance.now();
-        const {image,...data}=await feature(f);
-        transferMs+=Math.max(0,performance.now()-from-data.poseMs-data.submitMs-data.readbackMs);
-        const bytes=Buffer.from(image.split(',')[1],'base64');
-        metrics.push(data);
-        if(keyframes.has(f)){
-          const full=vid+'-frame-'+String(f).padStart(4,'0')+'.webp';
-          await fs.writeFile(full,bytes);saved.push(path.basename(full));
+      for(let offset=0;offset<frames.length;offset+=batchSize){
+        const group=frames.slice(offset,offset+batchSize),from=performance.now();
+        let items, browserElapsedMs;
+        if(measureGpu){
+          const data=await feature(group[0]);
+          items=[data];browserElapsedMs=data.poseMs+data.submitMs+data.readbackMs;
+        }else{
+          const result=await page.evaluate(requests=>window.atelier.captureBatch(requests),group.map(frameRequest));
+          items=result.items;browserElapsedMs=result.elapsedMs;
         }
-        const then=performance.now();
-        if(child&&!child.stdin.write(bytes))await once(child.stdin,'drain');
-        encoderDrainMs+=performance.now()-then;
-        if(metrics.length%30===0||metrics.length===frames.length)console.log(`AVC_RENDER frames_progress done=${metrics.length} total=${frames.length} elapsed_ms=${Math.round(performance.now()-begun)} drain_ms=${Math.round(encoderDrainMs)}`);
+        assert.equal(items.length,group.length);
+        transferMs+=Math.max(0,performance.now()-from-browserElapsedMs);
+        for(const [i,{image,...data}] of items.entries()){
+          const f=group[i];
+          assert.ok(image.startsWith('data:image/webp;base64,'),'Captura WebP inválida');
+          if(f===repeat)repeatCapture=image;
+          const bytes=Buffer.from(image.split(',')[1],'base64');
+          metrics.push(data);
+          if(keyframes.has(f)){
+            const full=vid+'-frame-'+String(f).padStart(4,'0')+'.webp';
+            await fs.writeFile(full,bytes);saved.push(path.basename(full));
+          }
+          const then=performance.now();
+          if(child&&!child.stdin.write(bytes))await once(child.stdin,'drain');
+          encoderDrainMs+=performance.now()-then;
+          if(metrics.length%30===0||metrics.length===frames.length)console.log(`AVC_RENDER frames_progress done=${metrics.length} total=${frames.length} elapsed_ms=${Math.round(performance.now()-begun)} drain_ms=${Math.round(encoderDrainMs)}`);
+        }
       }
-      const repeat=frames[Math.floor(frames.length/3)];
       const before=(await feature(repeat)).image;
+      assert.equal(before,repeatCapture,'Captura em lote alterou os pixels');
       await feature(frames.at(-1));
       assert.equal((await feature(repeat)).image,before,'Busca fora de ordem mudou os pixels');
     }finally{child?.stdin.end();}

@@ -137,7 +137,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             }
         }
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("updates-auto").toggleable(current.auto, enabled = !busy && !current.pendingInstall, role=Role.Switch,
-            onValueChange={ value -> action { client.configure(current.channel,value,current.wifi) } }),
+            onValueChange={ value -> action { checkedCurrent=false; client.configure(current.channel,value,current.wifi) } }),
             verticalAlignment = Alignment.CenterVertically) {
             Text("Verificar atualizações automaticamente",Modifier.weight(1f))
             Switch(current.auto,onCheckedChange=null,enabled=!busy && !current.pendingInstall)

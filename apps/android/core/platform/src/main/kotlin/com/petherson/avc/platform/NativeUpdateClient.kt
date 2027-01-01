@@ -66,8 +66,10 @@ class NativeUpdateClient(context: Context) {
         val installed = info()
         val code = prefs.getLong("pendingCode",0)
         if (code > 0 && version(installed) >= code) {
+            val currentChannel = channel()
             val history = (installed.versionName + " · " + java.util.Date() + "\n" + prefs.getString("history","").orEmpty()).take(4000)
-            check(prefs.edit().putString("history",history).remove("pendingCode").remove("pendingVersion").remove("pendingSession").commit())
+            check(prefs.edit().putString("history",history).remove("pendingCode").remove("pendingVersion").remove("pendingSession")
+                .remove("availableVersion_"+currentChannel).commit())
         }
     }
     suspend fun settings(): UpdateSettings = lock.withLock {

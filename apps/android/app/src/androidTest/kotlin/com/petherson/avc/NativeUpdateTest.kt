@@ -127,6 +127,7 @@ class NativeUpdateTest {
             assertEquals("daily",settings.frequency)
             client.setFrequency("weekly")
             assertEquals("weekly",client.settings().frequency)
+            assertEquals("weekly",NativeUpdateClient(context).settings().frequency)
             assertTrue(settings.auto); assertFalse(settings.wifi); assertEquals("fixture",settings.history)
             client.configure("experimental",false,true)
             assertEquals(31L,prefs.getLong("highest_stable",0))

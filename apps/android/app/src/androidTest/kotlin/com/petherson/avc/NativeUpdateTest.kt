@@ -86,6 +86,15 @@ class NativeUpdateTest {
             assertArrayEquals(byteArrayOf(1,2),file.readBytes())
         } finally { file.delete() }
     }
+    @Test fun automaticCheckRemainsDisabledByDefault() = runBlocking {
+        val prefs=context.getSharedPreferences("avc_updates_v1",Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            val settings=NativeUpdateClient(context).settings()
+            assertFalse(settings.auto)
+            assertEquals("daily",settings.frequency)
+        } finally { prefs.edit().clear().commit() }
+    }
     @Test fun rejectsUnsupportedUpdateFrequency() = runBlocking {
         val client=NativeUpdateClient(context)
         var rejected=false

@@ -4,10 +4,10 @@ set -Eeuo pipefail
 repo="$RUNNER_TEMP/avc-backend"
 atelier="$RUNNER_TEMP/avc-atelier"
 git init -q "$repo"
-git -C "$repo" remote add origin https://github.com/pethersonzada/ai-video-creator-backend.git
-git -C "$repo" fetch --quiet --depth=1 origin a5887a32ddb1c814aef01d8be9a1c5d8526c2893
+git -C "$repo" remote add origin https://github.com/pethersonzada/foreword-backend.git
+git -C "$repo" fetch --quiet --depth=1 origin b2cc7bb1f926c88ba6b45019ec4e42874e690b35
 git -C "$repo" checkout --quiet --detach FETCH_HEAD
-test "$(git -C "$repo" rev-parse HEAD)" = a5887a32ddb1c814aef01d8be9a1c5d8526c2893
+test "$(git -C "$repo" rev-parse HEAD)" = b2cc7bb1f926c88ba6b45019ec4e42874e690b35
 # Test the tracked renderer in the exact revision being validated, not a
 # historical external frontend checkout or mutable working directory.
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -20,6 +20,7 @@ git archive "$GITHUB_SHA" web atelier-tools | tar -x -C "$atelier"
 } > native-evidence/revisions.txt
 python3 -m venv "$RUNNER_TEMP/avc-api-env"
 "$RUNNER_TEMP/avc-api-env/bin/pip" install --only-binary=:all: -r "$repo/requirements.txt"
+(cd "$repo"; "$RUNNER_TEMP/avc-api-env/bin/python" "$GITHUB_WORKSPACE/infra/ci/test-isolated-provider.py")
 python3 -m venv "$RUNNER_TEMP/avc-voice-env"
 "$RUNNER_TEMP/avc-voice-env/bin/pip" install --only-binary=:all: 'onnxruntime==1.23.2' 'onnx==1.19.1' 'numpy==2.2.6' 'scipy==1.15.3'
 (cd "$atelier/web";npm ci --no-audit --no-fund;npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1;npx playwright install --with-deps chromium;node atelier/capture-smoke.mjs)

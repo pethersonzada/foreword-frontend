@@ -12,7 +12,7 @@ import shutil
 from atelier_renderer import AtelierRenderer
 from cinema_direction import DirectionBoard
 
-EXPECTED="49d382afbddfd190203e6ac8fb1610eae57dbaa05c55ce5944e33136385afe83"
+EXPECTED="060475debee6c29fe6fd7888dd83d634a6c3fdb75247a363f67baa442df9d203"
 
 class SyntheticCaptureRenderer(AtelierRenderer):
     def render_with_phases(self,board,profile,output,progress,cancelled,phase):

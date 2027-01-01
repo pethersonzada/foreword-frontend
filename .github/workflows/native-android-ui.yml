@@ -295,7 +295,7 @@ jobs:
           cd captured/native-evidence
           sha256sum -c render-benchmark-board.sha256
           grep -Fx "frontend=$GITHUB_SHA" revisions.txt
-          grep -Fx 'backend=a5887a32ddb1c814aef01d8be9a1c5d8526c2893' revisions.txt
+          grep -Fx 'backend=b2cc7bb1f926c88ba6b45019ec4e42874e690b35' revisions.txt
           grep -Fx "atelier=$GITHUB_SHA" revisions.txt
       - name: Benchmark host preflight
         id: benchmark_host
@@ -337,6 +337,21 @@ jobs:
         if: steps.benchmark_sdk.outcome == 'success'
         continue-on-error: true
         run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json cinema-720 benchmark/emulator-cinema720
+      - name: Preserve the original 1049-frame workload with the emulator running
+        if: steps.benchmark_sdk.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          echo '49d382afbddfd190203e6ac8fb1610eae57dbaa05c55ce5944e33136385afe83  infra/ci/fixtures/legacy-render-1049.json' | sha256sum -c -
+          bash infra/ci/benchmark-case.sh infra/ci/fixtures/legacy-render-1049.json cinema-720 benchmark/emulator-legacy-cinema720
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          result=json.loads(Path('benchmark/emulator-legacy-cinema720/summary.json').read_text())
+          assert result['frames']==1049 and result['state']=='completed'
+          assert result['elapsed_seconds']<=360
+          Path('benchmark/emulator-legacy-cinema720/performance.txt').write_text('PASS\n')
+          PY
       - name: Existing economy profile comparison (not a candidate quality change)
         if: steps.benchmark_sdk.outcome == 'success'
         continue-on-error: true
@@ -353,10 +368,11 @@ jobs:
             test -s "benchmark/$condition/candidate.mp4"
           done
           test "${{ steps.benchmark_sdk.outcome }}" = success
-          for condition in emulator-cinema720 emulator-economy720; do
+          for condition in emulator-cinema720 emulator-economy720 emulator-legacy-cinema720; do
             test "$(cat "benchmark/$condition/exit-status.txt")" = 0
             test -s "benchmark/$condition/candidate.mp4"
           done
+          grep -Fx PASS benchmark/emulator-legacy-cinema720/performance.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

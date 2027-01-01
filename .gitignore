@@ -7,3 +7,4 @@ voices/
 .render-*/
 web/node_modules/
 web/dist/
+web/device-dist/

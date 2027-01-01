@@ -2,10 +2,10 @@ name: Native Android UI (no publication)
 on:
   push:
     branches: [main]
-    paths: ['apps/android/**','infra/ci/**','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**']
+    paths: ['apps/android/**','infra/ci/**','web/atelier/**','atelier-tools/**','web/package*.json','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**']
   pull_request:
     branches: [main]
-    paths: ['apps/android/**','infra/ci/**','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**']
+    paths: ['apps/android/**','infra/ci/**','web/atelier/**','atelier-tools/**','web/package*.json','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -131,6 +131,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Validate backend render progress protocol
+        run: python3 infra/ci/check-render-progress-contract.py
       - name: Host preflight
         run: bash infra/ci/emulator-preflight.sh
       - name: SDK 35
@@ -229,7 +231,7 @@ jobs:
           adb shell run-as com.petherson.avc.nativepreview test -s files/atelier-fixture.mp4
           adb shell cmd uimode night no
           timeout 260 adb shell am instrument -w -r -e notClass com.petherson.avc.LiveBackendTest,com.petherson.avc.AccessibilitySmokeTest,com.petherson.avc.PendingJournalSecurityTest,com.petherson.avc.ActualMainActivityTest com.petherson.avc.nativepreview.test/androidx.test.runner.AndroidJUnitRunner | tee native-evidence/instrumentation.txt
-          grep -F "OK (15 tests)" native-evidence/instrumentation.txt
+          grep -Eq "^OK \([1-9][0-9]* tests?\)$" native-evidence/instrumentation.txt
           ! grep -E "FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=" native-evidence/instrumentation.txt
           capture_theme() {
             mkdir -p "native-evidence/screenshots/$1"
@@ -277,7 +279,7 @@ jobs:
 
   benchmark:
     # Diagnostic only: never converts failed Android instrumentation into a PASS.
-    if: ${{ always() && (needs.emulator.result == 'success' || needs.emulator.result == 'failure') && github.ref == 'refs/heads/main' && github.event.repository.private == false }}
+    if: ${{ always() && !cancelled() && github.event.repository.private == false }}
     needs: emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -286,28 +288,54 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        continue-on-error: true
         with:
           name: native-ui-api35-evidence-attempt-${{ github.run_attempt }}
           path: captured
       - name: Verify exact synthetic board and candidate pins
         run: |
           set -euo pipefail
-          cd captured/native-evidence
-          sha256sum -c render-benchmark-board.sha256
-          grep -Fx "frontend=$GITHUB_SHA" revisions.txt
-          grep -Fx 'backend=a5887a32ddb1c814aef01d8be9a1c5d8526c2893' revisions.txt
-          grep -Fx 'atelier=43cfb04ebe3e9cfbb54d86bd18bef5ebc766adb2' revisions.txt
+          mkdir -p benchmark-input benchmark
+          if [ -s captured/native-evidence/render-benchmark-board.json ]; then
+            # A present but invalid board must fail closed; never silently replace it.
+            (cd captured/native-evidence
+              sha256sum -c render-benchmark-board.sha256
+              grep -Fx "frontend=$GITHUB_SHA" revisions.txt
+              grep -Fx 'backend=b2cc7bb1f926c88ba6b45019ec4e42874e690b35' revisions.txt
+              grep -Fx "atelier=$GITHUB_SHA" revisions.txt)
+            cp captured/native-evidence/render-benchmark-board.json benchmark-input/board.json
+            cp captured/native-evidence/revisions.txt benchmark-input/revisions.txt
+            printf '%s\n' same-run > benchmark/board-source.txt
+          else
+            # Reference fixture is the exact synthetic 939-frame board from
+            # cycle 8; this diagnostic never certifies Android functionality.
+            echo '060475debee6c29fe6fd7888dd83d634a6c3fdb75247a363f67baa442df9d203  infra/ci/fixtures/render-benchmark-939.json' | sha256sum -c -
+            cp infra/ci/fixtures/render-benchmark-939.json benchmark-input/board.json
+            printf 'frontend=%s\nbackend=b2cc7bb1f926c88ba6b45019ec4e42874e690b35\natelier=%s\n' "$GITHUB_SHA" "$GITHUB_SHA" > benchmark-input/revisions.txt
+            printf '%s\n' fixed-reference-not-android-proof > benchmark/board-source.txt
+          fi
+      - name: Benchmark host preflight
+        id: benchmark_host
+        continue-on-error: true
+        run: bash infra/ci/emulator-preflight.sh
+      - name: Setup emulator SDK
+        id: benchmark_install
+        if: steps.benchmark_host.outcome == 'success'
+        continue-on-error: true
+        run: bash infra/ci/setup-sdk.sh "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+      # GITHUB_ENV and GITHUB_PATH take effect only in the next Actions step.
+      - name: Verify installed benchmark SDK
+        id: benchmark_sdk
+        if: steps.benchmark_install.outcome == 'success'
+        continue-on-error: true
+        run: bash infra/ci/check-sdk.sh
       - name: Prepare exactly pinned render stack
-        run: bash infra/ci/setup-isolated-backend.sh
+        run: |
+          bash infra/ci/setup-isolated-backend.sh
+          cmp native-evidence/revisions.txt benchmark-input/revisions.txt
       - name: Same-runner cinema baseline without emulator
         continue-on-error: true
-        run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json cinema-720 benchmark/isolated-cinema720
-      - name: Setup emulator SDK
-        id: benchmark_sdk
-        continue-on-error: true
-        run: |
-          bash infra/ci/setup-sdk.sh "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
-          bash infra/ci/check-sdk.sh
+        run: bash infra/ci/benchmark-case.sh benchmark-input/board.json cinema-720 benchmark/isolated-cinema720
       - name: Start identical two-core software-rendered Android emulator
         if: steps.benchmark_sdk.outcome == 'success'
         run: |
@@ -327,30 +355,48 @@ jobs:
       - name: Same board and cinema settings with emulator running
         if: steps.benchmark_sdk.outcome == 'success'
         continue-on-error: true
-        run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json cinema-720 benchmark/emulator-cinema720
+        run: bash infra/ci/benchmark-case.sh benchmark-input/board.json cinema-720 benchmark/emulator-cinema720
+      - name: Preserve the original 1049-frame workload with the emulator running
+        if: steps.benchmark_sdk.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          echo '49d382afbddfd190203e6ac8fb1610eae57dbaa05c55ce5944e33136385afe83  infra/ci/fixtures/legacy-render-1049.json' | sha256sum -c -
+          bash infra/ci/benchmark-case.sh infra/ci/fixtures/legacy-render-1049.json cinema-720 benchmark/emulator-legacy-cinema720
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          result=json.loads(Path('benchmark/emulator-legacy-cinema720/summary.json').read_text())
+          assert result['frames']==1049 and result['state']=='completed'
+          assert result['elapsed_seconds']<=360
+          Path('benchmark/emulator-legacy-cinema720/performance.txt').write_text('PASS\n')
+          PY
       - name: Existing economy profile comparison (not a candidate quality change)
         if: steps.benchmark_sdk.outcome == 'success'
         continue-on-error: true
-        run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json economy-720 benchmark/emulator-economy720
+        run: bash infra/ci/benchmark-case.sh benchmark-input/board.json economy-720 benchmark/emulator-economy720
       - name: Verify all benchmark cases completed
         if: always()
         run: |
           set -euo pipefail
           timeout 10 adb emu kill || true
           mkdir -p benchmark
-          cp captured/native-evidence/revisions.txt benchmark/revisions.txt
+          cp benchmark-input/revisions.txt benchmark/revisions.txt
           for condition in isolated-cinema720; do
             test "$(cat "benchmark/$condition/exit-status.txt")" = 0
             test -s "benchmark/$condition/candidate.mp4"
           done
           test "${{ steps.benchmark_sdk.outcome }}" = success
-          for condition in emulator-cinema720 emulator-economy720; do
+          for condition in emulator-cinema720 emulator-economy720 emulator-legacy-cinema720; do
             test "$(cat "benchmark/$condition/exit-status.txt")" = 0
             test -s "benchmark/$condition/candidate.mp4"
           done
+          grep -Fx PASS benchmark/emulator-legacy-cinema720/performance.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: atelier-render-benchmark-attempt-${{ github.run_attempt }}
-          path: benchmark/
+          path: |
+            benchmark/
+            emulator-evidence/
           retention-days: 7

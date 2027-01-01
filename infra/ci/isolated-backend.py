@@ -4,12 +4,9 @@ import psycopg, httpx, uvicorn
 from starlette.responses import Response
 from unittest.mock import patch
 from pathlib import Path
-from copy import deepcopy
 # cwd is the pinned backend checkout
 sys.path.insert(0,os.getcwd())
-from test_production import outline
-from test_cinema_direction import sample
-from cinema_direction import DirectionBoard
+from isolated_provider import transport
 from ai_multi import Orchestrator
 from synthetic_capture_renderer import SyntheticCaptureRenderer
 from render_worker import Ledger
@@ -24,34 +21,6 @@ with psycopg.connect(os.environ["CANDIDATE_ADMIN"],autocommit=True) as db:
     db.execute("GRANT SELECT,INSERT,UPDATE,DELETE ON accounts,account_sessions,account_invites,auth_attempts,projects,video_jobs,byok_provider_config,byok_calls,byok_cache,byok_ratings,external_identities,oauth_transactions,oauth_enrollments,production_series,production_ideas TO candidate_runtime")
     db.execute("GRANT SELECT,INSERT ON job_events TO candidate_runtime")
     db.execute("GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO candidate_runtime")
-LINES=[
-"Joana chegou ao farol quando a chuva apagou as luzes da cidade.",
-"No rádio, uma voz repetia um pedido de ajuda entre longos intervalos.",
-"Ela abriu a porta do painel e encontrou um fusível solto.",
-"O vento empurrava a janela enquanto o sinal ficava cada vez mais fraco.",
-"Joana encaixou o fusível e escutou o motor começar a girar.",
-"No horizonte, o barco respondeu com três lampejos. A estação estava segura."
-]
-def transport(req):
-    assert req.url.host=="api.groq.com"
-    assert req.headers["Authorization"]=="Bearer fixture-key-not-real"
-    body=json.loads(req.content);raw=json.loads(body["messages"][1]["content"])
-    op=raw["operation"]
-    if op=="outline":
-        data=outline();data["episodes"][0]["script"]=" ".join(LINES)
-        data["genre"]=raw["genre"];data["narratorVoice"]=raw["narrator"]
-    elif op=="episode":
-        source=raw["outline"]["episodes"][raw["episode"]]["script"]
-        # Split deterministic authored test script on sentence boundaries, never fabricate a client response.
-        import re
-        sentences=re.split(r"(?<=[.!?]) +",source)
-        data=sample();data.update(duration=raw["duration"],world=raw["outline"]["world"],genre=raw["outline"]["genre"],cast=raw["outline"]["cast"],narratorVoice=raw["outline"]["narratorVoice"])
-        first=data["scenes"][0]["shots"][0];second=deepcopy(first);second["camera"]={"format":"medium","subject":"joana","side":.4};second["light"]="signal"
-        split=(len(sentences)+1)//2
-        data["scenes"]=[{"label":"Chegada ao farol","stage":"relay-yard","shots":[dict(deepcopy(first),line=line) for line in sentences[:split]]},{"label":"Restabelecer o sinal","stage":"relay-control","shots":[dict(deepcopy(second),line=line) for line in sentences[split:]]}]
-        DirectionBoard.model_validate(data)
-    else:raise AssertionError("Unexpected provider operation")
-    return httpx.Response(200,json={"model":body["model"],"choices":[{"finish_reason":"stop","message":{"content":json.dumps(data)}}],"usage":{"cost":0,"prompt_tokens":100,"completion_tokens":100}})
 root=Path(os.environ["AVC_RENDER_ROOT"]);root.mkdir(mode=0o700,exist_ok=True)
 ledger=Ledger(root)
 renderer=SyntheticCaptureRenderer(os.environ["AVC_TEST_RENDER_CHECKOUT"],os.environ["AVC_TEST_RENDER_ASSETS"],os.environ["AVC_TEST_RENDER_PYTHON"],os.environ["AVC_TEST_RENDER_NODE"])

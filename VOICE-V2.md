@@ -1,6 +1,6 @@
 # Voz V2 e O aviso
 
-A exportação de um storyboard V2 usa o Kokoro-82M, ONNX quantizado de aproximadamente 93 MB. A inferência roda em um Worker com ONNX Runtime Web, WASM e uma thread. O primeiro uso baixa pesos, tokenizer e o vetor somente das vozes presentes. Os bytes são cacheados no navegador e conferidos contra a revisão fixada. O texto do roteiro permanece no navegador durante a síntese. Em falha, toda a sessão de voz V2 recomeça com o Piper Faber retreinado de 2026, evitando trocar timbre no meio de uma fala. A seleção manual do Studio oferece o Piper novo e as vozes legadas.
+A exportação de um storyboard V2 usa o Kokoro-82M, ONNX quantizado de aproximadamente 93 MB. A inferência roda em um Worker com ONNX Runtime Web, WASM e uma thread. O primeiro uso baixa pesos, tokenizer e o vetor somente das vozes presentes. Os bytes são cacheados no navegador e conferidos contra a revisão fixada. O texto do roteiro permanece no navegador durante a síntese. Em falha, toda a sessão de voz V2 recomeça com o Piper Faber retreinado de 2026, evitando trocar timbre no meio de uma fala. A seleção manual do Studio oferece o Faber 2026 e as opções Kokoro aplicáveis. Identificadores Faber antigos migram para o checkpoint fixado, e Edresson leve não é elegível. A ficha de publicação atribui somente as vozes que realmente sintetizaram o resultado; o teste browser também recusa a configuração adulterada.
 
 ## Comparação
 

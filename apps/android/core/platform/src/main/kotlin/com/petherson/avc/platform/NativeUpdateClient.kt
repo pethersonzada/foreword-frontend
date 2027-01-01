@@ -25,7 +25,8 @@ import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
 data class UpdateSettings(val installedCode: Long, val installedName: String, val channel: String,
-    val auto: Boolean, val wifi: Boolean, val history: String, val pendingInstall: Boolean)
+    val auto: Boolean, val wifi: Boolean, val history: String, val pendingInstall: Boolean,
+    val lastSuccessfulCheck: Long, val frequency: String, val availableVersion: String?)
 data class UpdateOffer(val versionCode: Long, val versionName: String, val sha256: String,
     val size: Long, val changelog: String, val critical: Boolean)
 enum class InstallSubmission { PERMISSION_REQUIRED, SUBMITTED }
@@ -65,8 +66,10 @@ class NativeUpdateClient(context: Context) {
         val installed = info()
         val code = prefs.getLong("pendingCode",0)
         if (code > 0 && version(installed) >= code) {
+            val currentChannel = channel()
             val history = (installed.versionName + " · " + java.util.Date() + "\n" + prefs.getString("history","").orEmpty()).take(4000)
-            check(prefs.edit().putString("history",history).remove("pendingCode").remove("pendingVersion").remove("pendingSession").commit())
+            check(prefs.edit().putString("history",history).remove("pendingCode").remove("pendingVersion").remove("pendingSession")
+                .remove("availableVersion_"+currentChannel).commit())
         }
     }
     suspend fun settings(): UpdateSettings = lock.withLock {
@@ -74,7 +77,11 @@ class NativeUpdateClient(context: Context) {
             reconcile()
             val installed = info()
             UpdateSettings(version(installed),installed.versionName.orEmpty(),channel(),prefs.getBoolean("auto",false),
-                prefs.getBoolean("wifi",true),prefs.getString("history","").orEmpty(),pending())
+                prefs.getBoolean("wifi",true),prefs.getString("history","").orEmpty(),pending(),
+                prefs.getLong("lastSuccessfulCheck_"+channel(),0L),prefs.getString("frequency","daily") ?: "daily",
+                prefs.getString("availableVersion_"+channel(),null)).also {
+                if (it.auto) UpdateScheduler.sync(ctx,true,it.frequency,it.wifi,replace=false)
+            }
         }
     }
     suspend fun configure(channel: String, auto: Boolean, wifi: Boolean) = lock.withLock {
@@ -83,6 +90,14 @@ class NativeUpdateClient(context: Context) {
             check(!pending()) { "Há uma instalação pendente" }
             candidate = null
             check(prefs.edit().putString("channel",channel).putBoolean("auto",auto).putBoolean("wifi",wifi).commit())
+            UpdateScheduler.sync(ctx,auto,prefs.getString("frequency","daily") ?: "daily",wifi)
+        }
+    }
+    suspend fun setFrequency(value: String) = lock.withLock {
+        require(value == "daily" || value == "weekly") { "Frequência inválida" }
+        withContext(Dispatchers.IO) {
+            check(prefs.edit().putString("frequency",value).commit())
+            if (prefs.getBoolean("auto",false)) UpdateScheduler.sync(ctx,true,value,prefs.getBoolean("wifi",true))
         }
     }
     private fun connect(url: String): HttpsURLConnection {
@@ -123,8 +138,14 @@ class NativeUpdateClient(context: Context) {
                 certificate,installed,Build.VERSION.SDK_INT,ch)
             val code = m.getLong("versionCode")
             check(code >= prefs.getLong("highest_"+ch,0)) { "Manifesto antigo rejeitado" }
-            check(prefs.edit().putLong("highest_"+ch,code).commit())
-            if (code == installed) return@withContext null
+            check(prefs.edit().putLong("highest_"+ch,code)
+                .putLong("lastSuccessfulCheck_"+ch,System.currentTimeMillis()).commit())
+            if (code == installed) {
+                check(prefs.edit().remove("availableVersion_"+ch).commit())
+                return@withContext null
+            }
+            check(prefs.edit().putString("availableVersion_"+ch,m.getString("versionName")).commit())
+            directory.listFiles()?.filter { it.name.matches(Regex("[a-f0-9]{64}\\.part\\.apk")) && it.name != m.getString("sha256")+".part.apk" }?.forEach { it.delete() }
             candidate = m
             UpdateOffer(code,m.getString("versionName"),m.getString("sha256"),m.getLong("size"),
                 m.getString("changelog"),m.getBoolean("critical"))

@@ -15,6 +15,7 @@ let googleReturn,googleReturnError;
 try{googleReturn=takeGoogleReturn()}catch(e){googleReturnError=e.message}
 let aiRequest, productionPanel;const studioJobs=createJobTracker();
 import {subtitles} from './subtitles.js';
+import {voiceAttribution} from './voice-plan.js';
 import { assisted, phonePilot, PHONE_TITLE, PHONE_SCRIPT } from './assisted.js';
 import { request as localRequest, connect as localConnect, generate as codexGenerate } from './codex.js';
 import deepSignal from './deep-signal.json';
@@ -35,6 +36,7 @@ const cancel = get('cancel');
 
 let board, composite, imported = false, active, movieURL, subtitleURL, movieBlob;
 let previewRevision=0, sessionRevision=0;
+let movieVoices=[];
 const signedIn=()=>document.body.dataset.account==='signed-in';
 function disposePreview(){previewRevision++;const previous=composite;composite=undefined;try{previous?.dispose();}catch(error){console.warn('Preview cleanup:',error?.name||'Error');}}
 function previewUnavailable(){
@@ -77,7 +79,7 @@ function status(message, amount) {
 }
 
 function clearMovie() {
-  movieBlob=undefined;gallery.hidden=true;
+  movieBlob=undefined;movieVoices=[];gallery.hidden=true;
   if(subtitleURL){URL.revokeObjectURL(subtitleURL);subtitleURL=undefined;get('subtitles').hidden=true;get('subtitles').removeAttribute('href');}
   if (!movieURL) return;
   player.pause();
@@ -336,7 +338,7 @@ async function run(exportMovie) {
     const movie = await renderMovie(board,width,status,controller.signal,{resourceProfile:size==='720-cinema'?'cinema-720':undefined,voiceId:get('voice').value,onVoice:v=>voices.push(v.voice),onTimeline:timeline=>{srt=subtitles(timeline);}});
     controller.signal.throwIfAborted();
     clearMovie();
-    movieBlob=movie;
+    movieBlob=movie;movieVoices=[...new Set(voices)];
     movieURL = URL.createObjectURL(movie);
     if(native&&vault){try{gallery.hidden=!(await vault.capabilities()).gallery;}catch{gallery.hidden=true;}}
     if(srt){subtitleURL=URL.createObjectURL(new Blob([srt],{type:'text/plain;charset=utf-8'}));get('subtitles').href=subtitleURL;get('subtitles').hidden=false;}
@@ -449,7 +451,7 @@ get('cue').addEventListener('change',drawScene);
 get('phase').addEventListener('input',drawScene);
 get('cover').onclick=()=>{if(!signedIn()||!board||!composite)return;preview.toBlob(blob=>{if(blob)downloadFile(blob,'capa.png')},'image/png')};
 function downloadFile(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
-get('metadata').onclick=()=>downloadFile(new Blob([JSON.stringify({title:get('publish-title').value,description:get('publish-description').value,hashtags:get('publish-tags').value,reviewSynthetic:get('synthetic').checked,voice:get('voice').value,voiceAttribution:get('voice').value==='pt_BR-edresson-low'?'Edresson TTS-Portuguese-Corpus · CC BY 4.0 · https://github.com/Edresson/TTS-Portuguese-Corpus':get('voice').value==='piper-faber-2026'?'Piper Faber · Hi-Fi TTS, Cori Samuel, reader 92 · CC BY 4.0 · https://www.openslr.org/109/':get('voice').value==='pt_BR-faber-medium'?'Piper Faber histórico · gravações CC0, base Lessac':'Kokoro-82M · Apache-2.0 · https://huggingface.co/hexgrad/Kokoro-82M (Studio V2; contingência Piper Faber 2026, Hi-Fi TTS reader 92, CC BY 4.0)'},null,2)],{type:'application/json'}),'publicacao.json');
+get('metadata').onclick=()=>downloadFile(new Blob([JSON.stringify({title:get('publish-title').value,description:get('publish-description').value,hashtags:get('publish-tags').value,reviewSynthetic:get('synthetic').checked,voice:get('voice').value,voicesUsed:movieVoices,voiceAttribution:voiceAttribution(movieVoices)||'Nenhuma voz confirmada. Gere e exporte o vídeo antes de atribuir.'},null,2)],{type:'application/json'}),'publicacao.json');
 cancel.addEventListener('click', () => cancelJobFromUser(active));
 // Cold start: no storyboard, canvas context, thumbnails, renderer or voice initialization.
 document.body.dataset.previewState='idle';

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {validateBoard} from './story.js';
-import {planSpeech, validateVoiceDirection, vocalPhrases} from './voice-plan.js';
+import {planSpeech, validateVoiceDirection, vocalPhrases, voiceAttribution, PIPER_RETRAINED} from './voice-plan.js';
 import {analyseSpeech,timedMouthAt} from './cinema-visemes.js';
 import {makeTimeline} from './timeline.js';
 import {subtitles} from './subtitles.js';
@@ -17,7 +17,7 @@ test('V2 assigns identities before speech synthesis and preserves radio speaker'
   assert.equal(plan[1].voiceId,plan[9].voiceId);
   assert.equal(plan[1].text,plan[9].text);
   assert.equal(plan[2].silence,1.1);
-  assert.ok(planSpeech(validateBoard(source),'pt_BR-faber-medium').every(line=>line.voiceId==='pt_BR-faber-medium'));
+  assert.ok(planSpeech(validateBoard(source),'pt_BR-faber-medium').every(line=>line.voiceId===PIPER_RETRAINED));
   assert.throws(()=>validateVoiceDirection({pace:1.7}),/inválida/);
   assert.throws(()=>validateVoiceDirection({spoken:'<script>'}),/inválida/);
   assert.throws(()=>validateBoard({...source,narratorVoice:'external'}),/voz do narrador/);
@@ -71,4 +71,16 @@ test('ONNX patch adds an output only to its GraphProto and preserves surrounding
   assert.equal(patched[7],98);
   assert.deepEqual(Array.from(patched.slice(-2)),[64,1]);
   assert.throws(()=>exposeDurations(Uint8Array.of(58,120,0)),/inválido/);
+});
+
+test('Only reviewed checkpoints are selected, and exported credits use the actual voice',()=>{
+  const v2=validateBoard(source);
+  assert.equal(planSpeech({...v2,version:1},'auto')[0].voiceId,PIPER_RETRAINED);
+  assert.ok(planSpeech(v2,'pt_BR-faber-medium').every(v=>v.voiceId===PIPER_RETRAINED));
+  assert.throws(()=>planSpeech(v2,'pt_BR-edresson-low'),/não verificada/);
+  assert.throws(()=>planSpeech(v2,'unknown'),/não verificada/);
+  assert.match(voiceAttribution([PIPER_RETRAINED]),/Cori Samuel/);
+  assert.doesNotMatch(voiceAttribution([PIPER_RETRAINED]),/Kokoro/);
+  assert.match(voiceAttribution(['pf_dora']),/Kokoro/);
+  assert.equal(voiceAttribution([]),'');
 });

@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 25
     env:
       AVC_VERSION_CODE: ${{ inputs.version_code || github.run_number }}
-      VITE_API_URL: ${{ vars.AVC_ANDROID_API_URL || 'https://137-131-243-114.sslip.io' }}
+      VITE_API_URL: ${{ vars.FOREWORD_ANDROID_API_URL || vars.AVC_ANDROID_API_URL || 'https://137-131-243-114.sslip.io' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

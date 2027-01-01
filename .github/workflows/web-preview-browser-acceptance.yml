@@ -23,6 +23,17 @@ jobs:
           npm run build
           npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
           npx playwright install --with-deps chromium
+      - name: Real reviewed Piper synthesis and integrity regression
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/foreword-piper-reviewed"
+          mkdir -p "$assets"
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/787e2bde51f316fdd6727dbe37b765f37c766413/pt/pt_BR/faber/medium
+          for f in pt_BR-faber-medium.onnx.json pt_BR-faber-medium.onnx; do
+            curl -fLsS --retry 2 --max-time 180 "$base/$f" -o "$assets/$f"
+          done
+          (cd "$assets"; printf '%s\n' '75e913eb463db0b6ac7ddf68d3e4c9ac19ace36dc3b710a81039b448352b8ffc  pt_BR-faber-medium.onnx' '6b6801319e5a70aa4d75c63343515f55d1cd671ecd1ac511586bc16216812261  pt_BR-faber-medium.onnx.json' | sha256sum -c -)
+          AVC_PIPER_TEST_ASSETS="$assets" node studio/voice-real-smoke.mjs
       - name: Create and preserve a new project without WebGL
         run: |
           set -euo pipefail

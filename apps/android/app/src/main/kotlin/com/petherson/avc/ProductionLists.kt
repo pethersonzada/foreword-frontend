@@ -67,7 +67,7 @@ private fun safeError(e: Exception) = when(e) {
     else -> when((e as? ApiFailure)?.status) {
     401,403 -> "Sessão expirada ou acesso recusado. Entre novamente."
     409 -> "O estado mudou no servidor. Atualize a lista."
-    422 -> "Configuração recusada pelo servidor. Confira os dados selecionados."
+    422 -> ProviderValidation.message((e as? ApiFailure)?.safeCode) ?: "Configuração recusada pelo servidor. Confira os dados selecionados."
     429 -> "Limite de uso atingido. Confira a política gratuita do provedor."
     else -> "Não foi possível confirmar a operação. Verifique a conexão antes de tentar novamente."
     }
@@ -422,8 +422,10 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
     val name=when(provider.id){"groq"->"Groq";"openrouter"->"OpenRouter";"cerebras"->"Cerebras";else->provider.id}
     var expanded by remember{mutableStateOf(false)}
     var keyValue by remember{mutableStateOf("")} // Never save secrets in rememberSaveable or logs.
-    var models by remember{mutableStateOf(provider.models.toSet())}
-    var enabled by remember{mutableStateOf(provider.enabled)}
+    val unavailableModels=provider.models.filterNot{it in provider.allowed_models}
+    val eligibleModels=provider.models.filter{it in provider.allowed_models}.toSet()
+    var models by remember{mutableStateOf(eligibleModels)}
+    var enabled by remember{mutableStateOf(provider.enabled&&eligibleModels.isNotEmpty())}
     var attested by remember{mutableStateOf(provider.free_attested)}
     var trial by remember{mutableStateOf(provider.trial_until.orEmpty())}
     var busy by remember{mutableStateOf(false)}
@@ -448,8 +450,12 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                     singleLine=true,visualTransformation=PasswordVisualTransformation(),
                     keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
                 Text("Modelos disponíveis",style=MaterialTheme.typography.titleMedium)
+                if(unavailableModels.isNotEmpty())Text("Modelos antigos não estão mais disponíveis. Salve a configuração para remover essas seleções.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+                Text("Selecione até dois modelos autorizados. Desmarcar todos desativa o provedor, sem apagar a chave salva.",style=MaterialTheme.typography.bodySmall)
+                if(provider.configured)Text("Deixe a nova chave vazia para manter a credencial atual. Validar o modelo é uma operação separada.",style=MaterialTheme.typography.bodySmall)
+                Text("Os limites mostrados são locais, não garantem a cota oficial do serviço.",style=MaterialTheme.typography.bodySmall)
                 provider.allowed_models.forEach{model->
-                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(model in models,enabled=!busy,role=Role.Checkbox,
+                    Row(Modifier.fillMaxWidth().testTag("provider-model-"+provider.id+"-"+model).heightIn(min=48.dp).toggleable(model in models,enabled=!busy,role=Role.Checkbox,
                         onValueChange={checked->
                             if(checked&&models.size<2)models=models+model
                             else if(!checked){models=models-model;if(models.isEmpty())enabled=false}
@@ -458,13 +464,13 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                         Text(model,Modifier.weight(1f))
                     }
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(enabled,enabled=!busy&&models.isNotEmpty(),role=Role.Switch,onValueChange={enabled=it}),
+                Row(Modifier.fillMaxWidth().testTag("provider-enabled-"+provider.id).heightIn(min=48.dp).toggleable(enabled,enabled=!busy&&models.isNotEmpty(),role=Role.Switch,onValueChange={enabled=it}),
                     verticalAlignment=Alignment.CenterVertically){
                     Text("Ativar provedor",Modifier.weight(1f));Switch(enabled,onCheckedChange=null)
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(attested,enabled=!busy,role=Role.Checkbox,onValueChange={attested=it}),
+                Row(Modifier.fillMaxWidth().testTag("provider-free-attested-"+provider.id).heightIn(min=48.dp).toggleable(attested,enabled=!busy,role=Role.Checkbox,onValueChange={attested=it}),
                     verticalAlignment=Alignment.CenterVertically){
-                    Checkbox(attested,onCheckedChange=null);Text("Confirmo que a conta está limitada ao uso gratuito.")
+                    Checkbox(attested,onCheckedChange=null);Text("Confirmo que a conta está limitada ao uso gratuito.",Modifier.weight(1f))
                 }
                 if(provider.id=="cerebras")OutlinedTextField(trial,{trial=it},Modifier.fillMaxWidth(),
                     label={Text("Validade gratuita (com fuso horário)")}, supportingText={Text("Ex.: 2027-01-15T00:00:00Z")},singleLine=true)
@@ -479,7 +485,7 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                             catch(e:Exception){message=safeError(e)}
                             finally{busy=false}
                         }
-                    },modifier=Modifier.fillMaxWidth()){Text("Salvar configuração")}
+                    },modifier=Modifier.fillMaxWidth().testTag("provider-save-"+provider.id)){Text("Salvar configuração")}
                 if(provider.configured)DestructiveButton(onClick={remove=true},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Remover credencial")}
             }
             var testOpen by rememberSaveable{mutableStateOf(false)}

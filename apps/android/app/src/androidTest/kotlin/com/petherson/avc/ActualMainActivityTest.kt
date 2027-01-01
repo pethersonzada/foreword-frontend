@@ -54,10 +54,10 @@ class ActualMainActivityTest {
             configure.performScrollTo().performClick()
             waitText("openai/gpt-oss-20b")
             fill("Chave de API","fixture-key-not-real")
-            compose.onNodeWithText("openai/gpt-oss-20b").performScrollTo().performClick()
-            compose.onNodeWithText("Ativar provedor").performScrollTo().performClick()
-            compose.onNodeWithText("Confirmo que a conta está limitada ao uso gratuito.").performScrollTo().performClick()
-            compose.onNodeWithText("Salvar configuração").performScrollTo().performClick()
+            compose.onNodeWithTag("provider-model-groq-openai/gpt-oss-20b").performScrollTo().assertIsOff().performClick().assertIsOn()
+            compose.onNodeWithTag("provider-enabled-groq").performScrollTo().assertIsOff().performClick().assertIsOn()
+            compose.onNodeWithTag("provider-free-attested-groq").performScrollTo().assertIsOff().performClick().assertIsOn()
+            compose.onNodeWithTag("provider-save-groq").assertIsEnabled().performScrollTo().performClick()
             try {
                 compose.waitUntil(timeoutMillis=30000){
                     compose.onAllNodes(hasText("Configurado e ativado")).fetchSemanticsNodes().isNotEmpty()

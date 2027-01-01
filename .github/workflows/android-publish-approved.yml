@@ -21,6 +21,10 @@ on:
         description: 'VersionCode crescente'
         required: true
         type: string
+      approved_sha:
+        description: 'SHA completo do commit aprovado da main'
+        required: true
+        type: string
       candidate_run:
         description: 'ID da execução Android candidate aprovada para este commit'
         type: string
@@ -38,6 +42,7 @@ jobs:
       - name: Validar pedido antes de acessar credenciais
         env:
           CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
           CHANNEL: ${{ inputs.channel }}
           VERSION: ${{ inputs.version_name }}
           CODE: ${{ inputs.version_code }}
@@ -46,6 +51,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$APPROVED_SHA" =~ ^[[:xdigit:]]{40}$ && "$APPROVED_SHA" = "$GITHUB_SHA" ]]
           test "$GITHUB_REPOSITORY" = pethersonzada/foreword-frontend
           test "$GITHUB_REF" = refs/heads/main
           test "$GITHUB_ACTOR" = pethersonzada
@@ -75,8 +81,8 @@ jobs:
       - name: Verify restricted publisher refuses invalid publication
         shell: bash
         env:
-          KEY: ${{ secrets.AVC_ANDROID_PUBLISH_SSH_KEY }}
-          HOSTS: ${{ secrets.AVC_ANDROID_PUBLISH_KNOWN_HOSTS }}
+          KEY: ${{ secrets.FOREWORD_ANDROID_PUBLISH_SSH_KEY || secrets.AVC_ANDROID_PUBLISH_SSH_KEY }}
+          HOSTS: ${{ secrets.FOREWORD_ANDROID_PUBLISH_KNOWN_HOSTS || secrets.AVC_ANDROID_PUBLISH_KNOWN_HOSTS }}
         run: |
           set +x
           set -euo pipefail
@@ -104,8 +110,8 @@ jobs:
       - name: Execute fixed restricted publication
         shell: bash
         env:
-          KEY: ${{ secrets.AVC_ANDROID_PUBLISH_SSH_KEY }}
-          HOSTS: ${{ secrets.AVC_ANDROID_PUBLISH_KNOWN_HOSTS }}
+          KEY: ${{ secrets.FOREWORD_ANDROID_PUBLISH_SSH_KEY || secrets.AVC_ANDROID_PUBLISH_SSH_KEY }}
+          HOSTS: ${{ secrets.FOREWORD_ANDROID_PUBLISH_KNOWN_HOSTS || secrets.AVC_ANDROID_PUBLISH_KNOWN_HOSTS }}
           TOKEN: ${{ github.token }}
         run: |
           set +x

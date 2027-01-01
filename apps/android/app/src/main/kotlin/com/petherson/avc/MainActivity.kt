@@ -277,7 +277,7 @@ internal fun NativeUi(draft: DraftViewModel = viewModel(), api: ProductionReposi
                             index == 4 && account != null -> NotificationSettings(account.accountId, ::openJob)
                             index == 6 -> UpdateSettingsScreen(canInstall = !sending)
                             index == 3 && api != null -> UsagePanel(api)
-                            index == 7 -> { FilmMark();Text("Foreword",style=MaterialTheme.typography.titleLarge);Text("Estúdio audiovisual para Android");Text("Versão 37",style=MaterialTheme.typography.bodySmall) }
+                            index == 7 -> AboutForeword()
                             else -> EmptyStudio("Nenhum dado disponível","Entre na sua conta para ver esta seção.")
                         }
                     }

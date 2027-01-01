@@ -5,6 +5,12 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.lifecycle.Lifecycle
+import android.content.Context
+import android.os.Build
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -40,7 +46,10 @@ class NativeScreenshotsTest {
                 else NativeUi(api = api, account = Account("fixture", "demo", "demo@example.test", "Conta de demonstração"))
             }
         }
-        capture("01-entrar", "Entrar")
+        // Confirm both the real page heading and the sign-in action. The button
+        // label is not the screen heading.
+        compose.onNodeWithText("Entrar").performScrollTo().assertIsDisplayed()
+        capture("01-entrar", "Foreword")
         compose.runOnIdle { login.value = false }
         compose.onNodeWithContentDescription("Ideia do vídeo").performTextInput("Uma estação isolada recebe um sinal misterioso")
         compose.onNodeWithContentDescription("Ideia do vídeo").performImeAction()
@@ -75,9 +84,58 @@ class NativeScreenshotsTest {
             compose.onNodeWithContentDescription("Voltar para Minha conta").performClick()
             compose.onNodeWithText(label).performScrollTo().performClick()
             if(label=="Notificações") compose.waitUntil(timeoutMillis=5000){compose.onAllNodes(hasText("Notificações de tarefas")).fetchSemanticsNodes().isNotEmpty()}
-            if(label=="Atualizações") compose.waitUntil(timeoutMillis=10000){compose.onAllNodes(hasText("Versão instalada")).fetchSemanticsNodes().isNotEmpty()}
+            if(label=="Atualizações") {
+                compose.waitUntil(timeoutMillis=10000){compose.onAllNodes(hasText("Versão instalada")).fetchSemanticsNodes().isNotEmpty()}
+                compose.onNodeWithTag("updates-preferences").performScrollTo().performClick()
+                val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+                val prefs=ctx.getSharedPreferences("avc_updates_v1",Context.MODE_PRIVATE)
+                val original=prefs.getBoolean("wifi",true)
+                fun assertWifi(value:Boolean) {
+                    val row=compose.onNodeWithTag("updates-wifi")
+                    if(value) row.assertIsOn() else row.assertIsOff()
+                }
+                assertWifi(original)
+                compose.onNodeWithTag("updates-auto").assertExists()
+                // A settings change made while Android is stopped must become
+                // visible again without leaving the update screen.
+                val scenario=compose.activityRule.scenario
+                try {
+                    scenario.moveToState(Lifecycle.State.CREATED)
+                    check(prefs.edit().putBoolean("wifi",!original).commit())
+                    scenario.moveToState(Lifecycle.State.RESUMED)
+                    compose.waitUntil(timeoutMillis=10000) {
+                        runCatching { assertWifi(!original) }.isSuccess
+                    }
+                } finally {
+                    scenario.moveToState(Lifecycle.State.CREATED)
+                    check(prefs.edit().putBoolean("wifi",original).commit())
+                    scenario.moveToState(Lifecycle.State.RESUMED)
+                }
+                compose.waitUntil(timeoutMillis=10000) { runCatching { assertWifi(original) }.isSuccess }
+            }
+            if(label=="Sobre o aplicativo") {
+                val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+                @Suppress("DEPRECATION")
+                val info=ctx.packageManager.getPackageInfo(ctx.packageName,0)
+                @Suppress("DEPRECATION")
+                val code=if(Build.VERSION.SDK_INT>=28)info.longVersionCode else info.versionCode.toLong()
+                compose.onNodeWithText("Versão ${info.versionName.orEmpty()} ($code)").performScrollTo().assertIsDisplayed()
+            }
             capture(file,label)
         }
+    }
+
+    @Test fun accountTabAlwaysReturnsToRoot() {
+        compose.setContent { AtelierTheme { NativeUi(api=ScreenshotRepository(),account=Account("fixture","demo")) } }
+        compose.onNodeWithText("Conta").performClick()
+        compose.onNodeWithText("Perfil").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Voltar para Minha conta").assertIsDisplayed()
+        compose.onNodeWithText("Conta").performClick()
+        compose.onNodeWithText("Minha conta").assertIsDisplayed()
+        compose.onNodeWithText("Perfil").performScrollTo().performClick()
+        compose.onNodeWithText("Criar").performClick()
+        compose.onNodeWithText("Conta").performClick()
+        compose.onNodeWithText("Minha conta").assertIsDisplayed()
     }
 
     @Test fun deviceRenderingIsAvailableWithoutRemoteWorker() {

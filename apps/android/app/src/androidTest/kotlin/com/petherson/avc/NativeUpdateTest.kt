@@ -86,18 +86,53 @@ class NativeUpdateTest {
             assertArrayEquals(byteArrayOf(1,2),file.readBytes())
         } finally { file.delete() }
     }
+    @Test fun automaticCheckRemainsDisabledByDefault() = runBlocking {
+        val prefs=context.getSharedPreferences("avc_updates_v1",Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            val settings=NativeUpdateClient(context).settings()
+            assertFalse(settings.auto)
+            assertEquals("daily",settings.frequency)
+        } finally { prefs.edit().clear().commit() }
+    }
+    @Test fun rejectsUnsupportedUpdateFrequency() = runBlocking {
+        val client=NativeUpdateClient(context)
+        var rejected=false
+        try { client.setFrequency("hourly") } catch (_: IllegalArgumentException) { rejected=true }
+        assertTrue(rejected)
+    }
+    @Test fun interruptedTransferPreservesPartialBytes() {
+        val file=java.io.File.createTempFile("update-paused-",".part",context.cacheDir)
+        try {
+            file.writeBytes(byteArrayOf(1,2))
+            val connection=FixtureConnection(206,byteArrayOf(3,4),"bytes 2-3/4")
+            var rejected=false
+            try { NativeUpdateProtocol.transfer(connection,file,2,4,{false},{_,_->}) }
+            catch (_: java.io.IOException) { rejected=true }
+            assertTrue(rejected)
+            assertArrayEquals(byteArrayOf(1,2),file.readBytes())
+        } finally { file.delete() }
+    }
     @Test fun legacySettingsArePreservedAndPreviewCannotContactProduction() = runBlocking {
         assertEquals("com.petherson.avc.nativepreview",context.packageName)
         val prefs=context.getSharedPreferences("avc_updates_v1",Context.MODE_PRIVATE)
         prefs.edit().putString("channel","stable").putBoolean("auto",true).putBoolean("wifi",false)
             .putLong("highest_stable",31).putString("history","fixture").commit()
+        prefs.edit().putLong("lastSuccessfulCheck_stable",1234L).commit()
         try {
             val client=NativeUpdateClient(context)
             val settings=client.settings()
             assertEquals("stable",settings.channel)
+            assertEquals(1234L,settings.lastSuccessfulCheck)
+            assertEquals("daily",settings.frequency)
+            client.setFrequency("weekly")
+            assertEquals("weekly",client.settings().frequency)
+            assertEquals("weekly",NativeUpdateClient(context).settings().frequency)
             assertTrue(settings.auto); assertFalse(settings.wifi); assertEquals("fixture",settings.history)
             client.configure("experimental",false,true)
             assertEquals(31L,prefs.getLong("highest_stable",0))
+            assertEquals(0L,client.settings().lastSuccessfulCheck)
+            assertNull(client.settings().availableVersion)
             var rejected=false
             try { client.check() } catch (_: IllegalStateException) { rejected=true }
             assertTrue("Preview must never contact production update service",rejected)

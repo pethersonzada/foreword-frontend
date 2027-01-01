@@ -77,6 +77,7 @@ try{
     const repeat=frames[Math.floor(frames.length/3)];
     let repeatCapture;
     const batchSize=measureGpu?1:4;
+    let lastProgress=performance.now();
     try{
       for(let offset=0;offset<frames.length;offset+=batchSize){
         const group=frames.slice(offset,offset+batchSize),from=performance.now();
@@ -105,7 +106,11 @@ try{
           const then=performance.now();
           if(child&&!child.stdin.write(bytes))await once(child.stdin,'drain');
           encoderDrainMs+=performance.now()-then;
-          if(metrics.length%30===0||metrics.length===frames.length)console.log(`AVC_RENDER frames_progress done=${metrics.length} total=${frames.length} elapsed_ms=${Math.round(performance.now()-begun)} drain_ms=${Math.round(encoderDrainMs)}`);
+          if(metrics.length%30===0||metrics.length===frames.length){
+            const now=performance.now();
+            console.log(`AVC_RENDER frames_progress done=${metrics.length} total=${frames.length} elapsed_ms=${Math.round(now-begun)} drain_ms=${Math.round(encoderDrainMs)} capture_ms=${Math.round(captureBatchMs)} delta_ms=${Math.round(now-lastProgress)}`);
+            lastProgress=now;
+          }
         }
       }
       const captureOne=async frame=>(await page.evaluate(({request,type})=>window.atelier.captureBatch([request],{type,quality:.92}),{request:frameRequest(frame),type:captureType})).items[0].image;

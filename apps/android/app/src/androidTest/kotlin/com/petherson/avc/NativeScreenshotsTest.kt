@@ -86,6 +86,7 @@ class NativeScreenshotsTest {
             if(label=="Notificações") compose.waitUntil(timeoutMillis=5000){compose.onAllNodes(hasText("Notificações de tarefas")).fetchSemanticsNodes().isNotEmpty()}
             if(label=="Atualizações") {
                 compose.waitUntil(timeoutMillis=10000){compose.onAllNodes(hasText("Versão instalada")).fetchSemanticsNodes().isNotEmpty()}
+                compose.onNodeWithTag("updates-preferences").performScrollTo().performClick()
                 val ctx=InstrumentationRegistry.getInstrumentation().targetContext
                 val prefs=ctx.getSharedPreferences("avc_updates_v1",Context.MODE_PRIVATE)
                 val original=prefs.getBoolean("wifi",true)

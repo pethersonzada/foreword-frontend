@@ -3,6 +3,7 @@ package com.petherson.avc
 import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -55,6 +56,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
     val client = remember(ctx) { NativeUpdateClient(ctx.applicationContext) }
     val scope = rememberCoroutineScope()
     val production = ctx.packageName == "com.petherson.avc"
+    var preferencesExpanded by rememberSaveable { mutableStateOf(false) }
     var settings by remember { mutableStateOf<UpdateSettings?>(null) }
     var offer by remember { mutableStateOf<UpdateOffer?>(null) }
     var ready by remember { mutableStateOf(false) }
@@ -112,6 +114,10 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             if(offer==null) message="Você já tem a versão mais recente deste canal."
         }},modifier=Modifier.fillMaxWidth()) { Text("Verificar atualizações") }
         HorizontalDivider()
+        OutlinedButton(onClick = { preferencesExpanded = !preferencesExpanded }, modifier = Modifier.fillMaxWidth().testTag("updates-preferences")) {
+            Text(if (preferencesExpanded) "Ocultar preferências de atualização" else "Preferências de atualização")
+        }
+        if (preferencesExpanded) {
         SectionTitle("Canal de atualização")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("experimental","stable").forEach { channel ->
@@ -128,6 +134,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             Switch(current.wifi,onCheckedChange=null,enabled=!busy && !current.pendingInstall)
         }
         Text(if(current.channel=="stable")"Estável: versões aprovadas para uso regular." else "Experimental: novidades que ainda estão em teste.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (!production) Text("O preview não consulta nem instala atualizações de produção.")
         offer?.let { item ->
             Text(item.versionName,style=MaterialTheme.typography.titleMedium)

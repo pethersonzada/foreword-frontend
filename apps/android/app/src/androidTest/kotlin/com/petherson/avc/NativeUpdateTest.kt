@@ -86,6 +86,12 @@ class NativeUpdateTest {
             assertArrayEquals(byteArrayOf(1,2),file.readBytes())
         } finally { file.delete() }
     }
+    @Test fun rejectsUnsupportedUpdateFrequency() = runBlocking {
+        val client=NativeUpdateClient(context)
+        var rejected=false
+        try { client.setFrequency("hourly") } catch (_: IllegalArgumentException) { rejected=true }
+        assertTrue(rejected)
+    }
     @Test fun interruptedTransferPreservesPartialBytes() {
         val file=java.io.File.createTempFile("update-paused-",".part",context.cacheDir)
         try {

@@ -12,7 +12,7 @@ class SignedUpdateCheckWorker(context: Context, params: WorkerParameters) : Coro
         val client = NativeUpdateClient(applicationContext)
         val settings = try { client.settings() } catch (e: CancellationException) { throw e } catch (_: Exception) { return Result.retry() }
         if (!settings.auto || settings.pendingInstall) return Result.success()
-        val interval = if (settings.frequency == "weekly") 7L else 1L
+        val interval = UpdateScheduler.intervalDays(settings.frequency)
         if (settings.lastSuccessfulCheck > 0 && System.currentTimeMillis() - settings.lastSuccessfulCheck in 0 until interval * 86_400_000L) return Result.success()
         return try {
             client.check()

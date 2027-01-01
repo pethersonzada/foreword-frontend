@@ -12,14 +12,18 @@ import java.util.concurrent.TimeUnit
 /** One periodic request for the installed application; no APK is installed in background. */
 object UpdateScheduler {
     internal const val WORK = "foreword-signed-update-check"
+    internal fun intervalDays(frequency: String): Long = when (frequency) {
+        "daily" -> 1L
+        "weekly" -> 7L
+        else -> throw IllegalArgumentException("Frequência inválida")
+    }
     fun sync(context: Context, enabled: Boolean, frequency: String, wifiOnly: Boolean, replace: Boolean = true) {
         val manager = WorkManager.getInstance(context)
         if (!enabled || context.packageName != NativeUpdateProtocol.PACKAGE) {
             manager.cancelUniqueWork(WORK)
             return
         }
-        require(frequency == "daily" || frequency == "weekly")
-        val interval = if (frequency == "daily") 1L else 7L
+        val interval = intervalDays(frequency)
         val constraints = Constraints.Builder().setRequiredNetworkType(
             if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
         ).build()

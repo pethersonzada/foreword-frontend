@@ -135,7 +135,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             Text("Baixar somente por Wi-Fi",Modifier.weight(1f))
             Switch(current.wifi,onCheckedChange=null,enabled=!busy && !current.pendingInstall)
         }
-        Text(if(current.channel=="stable")"Estável: versões aprovadas para uso regular." else "Experimental: novidades que ainda estão em teste.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if(current.channel=="stable")"Estável: versões aprovadas para uso regular. Uma versão anterior à instalada não será oferecida." else "Experimental: recebe versões de teste. Ao voltar ao canal estável, aguarde uma versão mais recente; o aplicativo não será rebaixado.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!production) Text("O preview não consulta nem instala atualizações de produção.")
         offer?.let { item ->

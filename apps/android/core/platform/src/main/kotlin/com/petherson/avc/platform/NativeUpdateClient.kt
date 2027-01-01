@@ -77,7 +77,7 @@ class NativeUpdateClient(context: Context) {
             UpdateSettings(version(installed),installed.versionName.orEmpty(),channel(),prefs.getBoolean("auto",false),
                 prefs.getBoolean("wifi",true),prefs.getString("history","").orEmpty(),pending(),
                 prefs.getLong("lastSuccessfulCheck_"+channel(),0L),prefs.getString("frequency","daily") ?: "daily").also {
-                if (it.auto) UpdateScheduler.sync(ctx,true,it.frequency,it.wifi)
+                if (it.auto) UpdateScheduler.sync(ctx,true,it.frequency,it.wifi,replace=false)
             }
         }
     }

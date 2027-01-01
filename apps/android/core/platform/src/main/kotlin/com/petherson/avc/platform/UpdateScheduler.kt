@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 /** One periodic request for the installed application; no APK is installed in background. */
 object UpdateScheduler {
     internal const val WORK = "foreword-signed-update-check"
-    fun sync(context: Context, enabled: Boolean, frequency: String, wifiOnly: Boolean) {
+    fun sync(context: Context, enabled: Boolean, frequency: String, wifiOnly: Boolean, replace: Boolean = true) {
         val manager = WorkManager.getInstance(context)
         if (!enabled || context.packageName != NativeUpdateProtocol.PACKAGE) {
             manager.cancelUniqueWork(WORK)
@@ -26,6 +26,6 @@ object UpdateScheduler {
         val request = PeriodicWorkRequestBuilder<SignedUpdateCheckWorker>(interval, TimeUnit.DAYS)
             .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,30,TimeUnit.SECONDS).build()
-        manager.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
+        manager.enqueueUniquePeriodicWork(WORK, if (replace) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP, request)
     }
 }

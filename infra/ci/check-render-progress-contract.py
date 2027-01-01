@@ -23,4 +23,5 @@ assert backend_pattern.fullmatch(interpolate(done=30,total=939,elapsed=15000,dra
 assert backend_pattern.fullmatch(interpolate(done=60,total=939,elapsed=29000,drain=1))
 assert not backend_pattern.fullmatch(interpolate()+" capture_ms=20")
 assert not backend_pattern.fullmatch("AVC_DIAGNOSTIC capture_ms=20 delta_ms=5")
+assert backend_pattern.fullmatch(interpolate(done=30,total=2700,elapsed=1600000,drain=100000))
 print("Backend progress protocol: PASS")

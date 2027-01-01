@@ -1,6 +1,6 @@
 package com.petherson.avc
 
-import androidx.activity.ComponentActivity
+import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
@@ -8,11 +8,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.petherson.avc.platform.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal data class AppearanceChoice(val value:String,val change:(String)->Unit)
@@ -30,9 +34,24 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
     Text("A escolha é salva somente neste dispositivo.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+@Suppress("DEPRECATION")
+@Composable internal fun AboutForeword() {
+    val context = LocalContext.current
+    val installed = remember(context) {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+        "Versão ${info.versionName.orEmpty()} ($code)"
+    }
+    FilmMark()
+    Text("Foreword",style=MaterialTheme.typography.titleLarge)
+    Text("Estúdio audiovisual para Android")
+    Text(installed,style=MaterialTheme.typography.bodySmall)
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun UpdateSettingsScreen(canInstall: Boolean = true) {
     val ctx = LocalContext.current
+    val owner = LocalLifecycleOwner.current
     val client = remember(ctx) { NativeUpdateClient(ctx.applicationContext) }
     val scope = rememberCoroutineScope()
     val production = ctx.packageName == "com.petherson.avc"
@@ -52,10 +71,27 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             finally { busy = false }
         }
     }
-    LaunchedEffect(client) {
-        try { settings = client.settings() }
-        catch (e: CancellationException) { throw e }
-        catch (_: Exception) { message = "Não foi possível ler as configurações de atualização." }
+    // Returning from permission/settings or the system installer must refresh
+    // the actual PackageInstaller status. Poll only while a session is pending.
+    LaunchedEffect(client, owner, settings?.pendingInstall) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            do {
+                try {
+                    val previous = settings
+                    val current = client.settings()
+                    settings = current
+                    if (previous?.pendingInstall == true && !current.pendingInstall &&
+                        previous.installedCode == current.installedCode && !busy) {
+                        message = "A instalação foi encerrada. Você pode tentar novamente."
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    message = "Não foi possível ler as configurações de atualização."
+                    break
+                }
+                if (settings?.pendingInstall == true) delay(1000)
+            } while (settings?.pendingInstall == true)
+        }
     }
     if (settings == null && message == null) {
         Text("Carregando configurações de atualização…", style = MaterialTheme.typography.bodyMedium)
@@ -63,25 +99,26 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
     }
     settings?.let { current ->
         Surface(color=MaterialTheme.colorScheme.surfaceContainer,shape=MaterialTheme.shapes.medium,modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("Versão instalada",style=MaterialTheme.typography.labelLarge);Text(current.installedName,style=MaterialTheme.typography.titleLarge)} }
-        PrimaryButton(enabled = production && !busy,onClick={ action {
-            offer = client.check(); ready=false; progress=0f
+        PrimaryButton(enabled = production && !busy && !current.pendingInstall,onClick={ action {
+            offer = null; ready=false; progress=0f
+            offer = client.check()
             if(offer==null) message="Você já tem a versão mais recente deste canal."
         }},modifier=Modifier.fillMaxWidth()) { Text("Verificar atualizações") }
         HorizontalDivider()
         SectionTitle("Canal de atualização")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("experimental","stable").forEach { channel ->
-                SelectionChip(selected = current.channel == channel, enabled = !busy,
-                    onClick = { action { client.configure(channel,current.auto,current.wifi); offer = null; ready = false } },
+                SelectionChip(selected = current.channel == channel, enabled = !busy && !current.pendingInstall,
+                    onClick = { action { offer = null; ready = false; progress=0f; client.configure(channel,current.auto,current.wifi) } },
                     modifier = Modifier.heightIn(min = 48.dp),
                     label = { Text(if (channel == "stable") "Estável" else "Experimental") })
             }
         }
-        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(current.wifi, enabled = !busy, role=Role.Switch,
-            onValueChange={ value -> action { client.configure(current.channel,current.auto,value); offer=null; ready=false } }),
+        Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("updates-wifi").toggleable(current.wifi, enabled = !busy && !current.pendingInstall, role=Role.Switch,
+            onValueChange={ value -> action { offer=null; ready=false; progress=0f; client.configure(current.channel,current.auto,value) } }),
             verticalAlignment = Alignment.CenterVertically) {
             Text("Baixar somente por Wi-Fi",Modifier.weight(1f))
-            Switch(current.wifi,onCheckedChange=null,enabled=!busy)
+            Switch(current.wifi,onCheckedChange=null,enabled=!busy && !current.pendingInstall)
         }
         Text(if(current.channel=="stable")"Estável: versões aprovadas para uso regular." else "Experimental: novidades que ainda estão em teste.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         if (!production) Text("O preview não consulta nem instala atualizações de produção.")
@@ -89,7 +126,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             Text(item.versionName,style=MaterialTheme.typography.titleMedium)
             Text(item.changelog)
             if (busy || ready || progress > 0f) LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth())
-            SecondaryButton(enabled=!busy && !ready,onClick={action {
+            SecondaryButton(enabled=!busy && !ready && !current.pendingInstall,onClick={action {
                 client.download { received,total ->
                     // State is updated on the Compose scope, not the IO thread.
                     scope.launch { progress = if(total>0) (received.toDouble()/total).toFloat().coerceIn(0f,1f) else 0f }
@@ -106,7 +143,13 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
                     }
                 }},modifier=Modifier.fillMaxWidth()){Text("Instalar atualização")}
         }
-        if(current.pendingInstall) Text("Existe uma instalação pendente. Confirme pelo Android.")
+        if(current.pendingInstall) {
+            Text("Existe uma instalação pendente. Confirme pelo Android.")
+            TextButton(enabled = !busy,onClick={action {
+                client.cancelInstallation()
+                message="Instalação cancelada. O download verificado foi preservado."
+            }}){Text("Cancelar instalação pendente")}
+        }
         if(current.history.isNotBlank()) {
             var history by remember{mutableStateOf(false)}
             TextButton(onClick={history=!history}){Text(if(history)"Ocultar histórico" else "Histórico de atualizações")}

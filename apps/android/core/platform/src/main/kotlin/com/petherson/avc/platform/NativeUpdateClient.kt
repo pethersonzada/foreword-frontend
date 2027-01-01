@@ -85,6 +85,7 @@ class NativeUpdateClient(context: Context) {
             check(!pending()) { "Há uma instalação pendente" }
             candidate = null
             check(prefs.edit().putString("channel",channel).putBoolean("auto",auto).putBoolean("wifi",wifi).commit())
+            UpdateScheduler.sync(ctx,auto,prefs.getString("frequency","daily") ?: "daily",wifi)
         }
     }
     suspend fun setFrequency(value: String) = lock.withLock {

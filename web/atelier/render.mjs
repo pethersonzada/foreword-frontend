@@ -61,7 +61,7 @@ try{
     const metrics=[],saved=[];
     const keyframes=new Set(plan.shots.flatMap(shot=>[.19,.53,.81].map(t=>Math.min(shot.end-1,shot.first+Math.floor(t*(shot.end-shot.first))))));
     const frames=stills?[...keyframes]:Array.from({length:plan.frames},(_,i)=>i);
-    let transferMs=0,encoderDrainMs=0;
+    let transferMs=0,encoderDrainMs=0,captureBatchMs=0;
     const mouthByFrame=new Float32Array(plan.frames);
     for(const clip of speech){
       const start=Math.max(0,Math.ceil(clip.first*30));
@@ -88,6 +88,7 @@ try{
           items=result.items;browserElapsedMs=result.elapsedMs;
         }
         assert.equal(items.length,group.length);
+        captureBatchMs+=browserElapsedMs;
         transferMs+=Math.max(0,performance.now()-from-browserElapsedMs);
         for(const [i,{image,...data}] of items.entries()){
           const f=group[i];
@@ -139,7 +140,7 @@ try{
       execFileSync('ffmpeg',['-v','error','-xerror','-i',vid+'.mp4','-f','null','-']);
       await fs.writeFile(vid+'-ffprobe.json',JSON.stringify({muxMs,info},null,2));
     }
-    const report={architecture,width,height,frames:metrics.length,identification:launch.identification,elapsedMs,transferMs,
+    const report={architecture,width,height,frames:metrics.length,captureCodec,captureBatchMs,identification:launch.identification,elapsedMs,transferMs,
       encoderDrainMs,encoderFlushMs,poseMedianMs:median(metrics.map(m=>m.poseMs)),
       submitMedianMs:median(metrics.map(m=>m.submitMs)),readbackAndWebpMedianMs:median(metrics.map(m=>m.readbackMs)),
       rasterGpuMedianMs:measureGpu?median(metrics.map(m=>m.rasterGpuMs).filter(Number.isFinite)):null,contactMax:Math.max(...metrics.map(m=>m.contact)),

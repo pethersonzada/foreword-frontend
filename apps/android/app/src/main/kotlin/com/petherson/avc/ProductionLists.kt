@@ -458,7 +458,7 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                         Text(model,Modifier.weight(1f))
                     }
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(enabled,enabled=!busy&&models.isNotEmpty(),role=Role.Switch,onValueChange={enabled=it}),
+                Row(Modifier.fillMaxWidth().testTag("provider-enabled-"+provider.id).heightIn(min=48.dp).toggleable(enabled,enabled=!busy&&models.isNotEmpty(),role=Role.Switch,onValueChange={enabled=it}),
                     verticalAlignment=Alignment.CenterVertically){
                     Text("Ativar provedor",Modifier.weight(1f));Switch(enabled,onCheckedChange=null)
                 }

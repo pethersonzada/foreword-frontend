@@ -19,6 +19,7 @@ import com.petherson.avc.platform.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 internal data class AppearanceChoice(val value:String,val change:(String)->Unit)
 internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system") {}}
@@ -61,17 +62,19 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
     var offer by remember { mutableStateOf<UpdateOffer?>(null) }
     var checkedCurrent by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
+    var runningJob by remember { mutableStateOf<Job?>(null) }
+    var downloading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var message by remember { mutableStateOf<String?>(null) }
     fun action(block: suspend () -> Unit) {
         if (busy) return
         busy = true; message = null
-        scope.launch {
+        runningJob = scope.launch {
             try { block(); settings = client.settings() }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { message = "Atualização indisponível. Verifique a conexão, o canal e o espaço livre." }
-            finally { busy = false }
+            finally { busy = false; downloading = false }
         }
     }
     // Returning from permission/settings or the system installer must refresh
@@ -145,11 +148,13 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             Text(item.changelog)
             if (busy || ready || progress > 0f) LinearProgressIndicator(progress={progress},modifier=Modifier.fillMaxWidth())
             SecondaryButton(enabled=!busy && !ready && !current.pendingInstall,onClick={action {
+                downloading = true
                 client.download { received,total ->
                     // State is updated on the Compose scope, not the IO thread.
                     scope.launch { progress = if(total>0) (received.toDouble()/total).toFloat().coerceIn(0f,1f) else 0f }
                 };ready=true;message="APK verificado."
             }},modifier=Modifier.fillMaxWidth()){Text("Baixar / retomar")}
+            if (downloading) TextButton(onClick = { runningJob?.cancel(); message = "Download pausado. Você pode retomá-lo." }) { Text("Pausar download") }
             if (ready) PrimaryButton(enabled=production && !busy && canInstall && !current.pendingInstall,
                 onClick={action {
                     when(client.install(idle=canInstall)) {

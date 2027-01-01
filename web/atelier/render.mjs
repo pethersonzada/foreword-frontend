@@ -62,7 +62,7 @@ try{
     const keyframes=new Set(plan.shots.flatMap(shot=>[.19,.53,.81].map(t=>Math.min(shot.end-1,shot.first+Math.floor(t*(shot.end-shot.first))))));
     const frames=stills?[...keyframes]:Array.from({length:plan.frames},(_,i)=>i);
     let transferMs=0,encoderDrainMs=0,captureBatchMs=0;
-    const mouthByFrame=new Float32Array(plan.frames);
+    const mouthByFrame=new Float64Array(plan.frames);
     for(const clip of speech){
       const start=Math.max(0,Math.ceil(clip.first*30));
       const end=Math.min(plan.frames,Math.ceil(clip.last*30));

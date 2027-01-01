@@ -20,7 +20,7 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import java.util.UUID
 
-class ApiFailure(val status: Int) : Exception("HTTP " + status)
+class ApiFailure(val status: Int, val safeCode: String? = null) : Exception("HTTP " + status)
 class NativeApi internal constructor(private val origin:String,private val tls:javax.net.ssl.SSLSocketFactory?,private val sessionToken: () -> String?, private val pending: PendingOperations? = null) : ProductionRepository, RenderRepository, ProviderTestRepository, DeviceRenderRepository, ProjectLibraryRepository {
     constructor(sessionToken:()->String?):this("https://137-131-243-114.sslip.io",null,sessionToken)
     constructor(sessionToken:()->String?, context:android.content.Context):this("https://137-131-243-114.sslip.io",null,sessionToken,PendingOperations(context))
@@ -75,7 +75,24 @@ class NativeApi internal constructor(private val origin:String,private val tls:j
                 if(traceProduction)trace("submit_http_status="+status)
                 // Never return an in-flight response belonging to a previous account.
                 if (authenticated && token != sessionToken()) throw ApiFailure(401)
-                if (status !in 200..299) throw ApiFailure(status)
+                if (status !in 200..299) {
+                    val safeCode=if(status==422 && body!=null && path.matches(Regex("/api/ai/providers/(groq|openrouter|cerebras)"))) {
+                        runCatching {
+                            c.errorStream?.use { input ->
+                                val buffer=ByteArray(4097)
+                                var size=0
+                                while(size<buffer.size){
+                                    val n=input.read(buffer,size,buffer.size-size)
+                                    if(n<=0)break
+                                    size+=n
+                                }
+                                if(size<=4096)ProviderValidation.code(buffer.decodeToString(0,size)) else null
+                            }
+                        }.getOrNull()
+                    } else null
+                    if(authenticated && token!=sessionToken())throw ApiFailure(401)
+                    throw ApiFailure(status,safeCode)
+                }
                 val response = c.inputStream.use { input ->
                     val out = ByteArrayOutputStream()
                     val buffer = ByteArray(8192)

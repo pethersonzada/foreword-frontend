@@ -67,7 +67,7 @@ private fun safeError(e: Exception) = when(e) {
     else -> when((e as? ApiFailure)?.status) {
     401,403 -> "Sessão expirada ou acesso recusado. Entre novamente."
     409 -> "O estado mudou no servidor. Atualize a lista."
-    422 -> "Configuração recusada pelo servidor. Confira os dados selecionados."
+    422 -> ProviderValidation.message((e as? ApiFailure)?.safeCode) ?: "Configuração recusada pelo servidor. Confira os dados selecionados."
     429 -> "Limite de uso atingido. Confira a política gratuita do provedor."
     else -> "Não foi possível confirmar a operação. Verifique a conexão antes de tentar novamente."
     }
@@ -448,6 +448,9 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                     singleLine=true,visualTransformation=PasswordVisualTransformation(),
                     keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
                 Text("Modelos disponíveis",style=MaterialTheme.typography.titleMedium)
+                Text("Selecione até dois modelos autorizados. Desmarcar todos desativa o provedor, sem apagar a chave salva.",style=MaterialTheme.typography.bodySmall)
+                if(provider.configured)Text("Deixe a nova chave vazia para manter a credencial atual. Validar o modelo é uma operação separada.",style=MaterialTheme.typography.bodySmall)
+                Text("Os limites mostrados são locais, não garantem a cota oficial do serviço.",style=MaterialTheme.typography.bodySmall)
                 provider.allowed_models.forEach{model->
                     Row(Modifier.fillMaxWidth().testTag("provider-model-"+provider.id+"-"+model).heightIn(min=48.dp).toggleable(model in models,enabled=!busy,role=Role.Checkbox,
                         onValueChange={checked->
@@ -464,7 +467,7 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                 }
                 Row(Modifier.fillMaxWidth().testTag("provider-free-attested-"+provider.id).heightIn(min=48.dp).toggleable(attested,enabled=!busy,role=Role.Checkbox,onValueChange={attested=it}),
                     verticalAlignment=Alignment.CenterVertically){
-                    Checkbox(attested,onCheckedChange=null);Text("Confirmo que a conta está limitada ao uso gratuito.")
+                    Checkbox(attested,onCheckedChange=null);Text("Confirmo que a conta está limitada ao uso gratuito.",Modifier.weight(1f))
                 }
                 if(provider.id=="cerebras")OutlinedTextField(trial,{trial=it},Modifier.fillMaxWidth(),
                     label={Text("Validade gratuita (com fuso horário)")}, supportingText={Text("Ex.: 2027-01-15T00:00:00Z")},singleLine=true)

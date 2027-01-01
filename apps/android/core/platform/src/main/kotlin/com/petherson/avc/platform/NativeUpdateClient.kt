@@ -25,7 +25,8 @@ import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
 data class UpdateSettings(val installedCode: Long, val installedName: String, val channel: String,
-    val auto: Boolean, val wifi: Boolean, val history: String, val pendingInstall: Boolean)
+    val auto: Boolean, val wifi: Boolean, val history: String, val pendingInstall: Boolean,
+    val lastSuccessfulCheck: Long)
 data class UpdateOffer(val versionCode: Long, val versionName: String, val sha256: String,
     val size: Long, val changelog: String, val critical: Boolean)
 enum class InstallSubmission { PERMISSION_REQUIRED, SUBMITTED }
@@ -74,7 +75,8 @@ class NativeUpdateClient(context: Context) {
             reconcile()
             val installed = info()
             UpdateSettings(version(installed),installed.versionName.orEmpty(),channel(),prefs.getBoolean("auto",false),
-                prefs.getBoolean("wifi",true),prefs.getString("history","").orEmpty(),pending())
+                prefs.getBoolean("wifi",true),prefs.getString("history","").orEmpty(),pending(),
+                prefs.getLong("lastSuccessfulCheck",0L))
         }
     }
     suspend fun configure(channel: String, auto: Boolean, wifi: Boolean) = lock.withLock {
@@ -123,7 +125,8 @@ class NativeUpdateClient(context: Context) {
                 certificate,installed,Build.VERSION.SDK_INT,ch)
             val code = m.getLong("versionCode")
             check(code >= prefs.getLong("highest_"+ch,0)) { "Manifesto antigo rejeitado" }
-            check(prefs.edit().putLong("highest_"+ch,code).commit())
+            check(prefs.edit().putLong("highest_"+ch,code)
+                .putLong("lastSuccessfulCheck",System.currentTimeMillis()).commit())
             if (code == installed) return@withContext null
             candidate = m
             UpdateOffer(code,m.getString("versionName"),m.getString("sha256"),m.getLong("size"),

@@ -99,6 +99,13 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
     }
     settings?.let { current ->
         Surface(color=MaterialTheme.colorScheme.surfaceContainer,shape=MaterialTheme.shapes.medium,modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("Versão instalada",style=MaterialTheme.typography.labelLarge);Text(current.installedName,style=MaterialTheme.typography.titleLarge)} }
+        Text(if (current.lastSuccessfulCheck > 0L)
+            "Última verificação bem-sucedida: " + java.text.DateFormat.getDateTimeInstance(
+                java.text.DateFormat.SHORT, java.text.DateFormat.SHORT
+            ).format(java.util.Date(current.lastSuccessfulCheck))
+            else "Nenhuma verificação bem-sucedida registrada.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         PrimaryButton(enabled = production && !busy && !current.pendingInstall,onClick={ action {
             offer = null; ready=false; progress=0f
             offer = client.check()

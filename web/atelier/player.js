@@ -70,7 +70,7 @@ export async function createAtelier(plan=sample,options={}){
   const measurement=context?.getExtension?.('EXT_disjoint_timer_query_webgl2');
   let gpuPending=null, gpuMs=null;
   const digest={lastShot:-1};
-  function render(frame,{capture=true,mouth=0,measureGpu=false}={}){
+  function render(frame,{capture=true,mouth=0,measureGpu=false,type='image/webp',quality=.92}={}){
     const length=author.frames;
     if(!Number.isInteger(frame)||frame<0||frame>=length)throw Error('Quadro fora do storyboard');
     const t=performance.now();
@@ -164,7 +164,7 @@ export async function createAtelier(plan=sample,options={}){
     renderer.render(scene,camera);
     if(measurement&&measureGpu)context.endQuery(measurement.TIME_ELAPSED_EXT);
     const submitted=performance.now();
-    const image=capture?canvas.toDataURL('image/webp',.92):null;
+    const image=capture?canvas.toDataURL(type,quality):null;
     const captured=performance.now();
     return {image,contact,poseMs:posed-t,submitMs:submitted-posed,readbackMs:captured-submitted,
       rasterGpuMs:gpuMs,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
@@ -173,22 +173,25 @@ export async function createAtelier(plan=sample,options={}){
   // encodes earlier snapshots asynchronously. Keep the queue strictly bounded.
   async function captureBatch(requests,{type="image/webp",quality=.92}={}){
     if(!["image/webp","image/jpeg"].includes(type)||quality<.8||quality>.95)throw Error("Formato de captura inválido");
-    if(!Array.isArray(requests)||requests.length<1||requests.length>4)
+    if(!Array.isArray(requests)||requests.length<1||requests.length>8)
       throw Error('Lote de captura inválido');
     const started=performance.now(), pending=[];
     try{
       for(const {frame,mouth} of requests){
         const data=render(frame,{capture:false,mouth});
         const submitted=performance.now();
+        let snapshotMs=0;
         pending.push(new Promise((resolve,reject)=>{
           canvas.toBlob(blob=>{
-            if(!blob||blob.type!==type){reject(Error('Captura WebP indisponível'));return;}
+            if(!blob||blob.type!==type){reject(Error('Captura indisponível'));return;}
             const readbackMs=performance.now()-submitted;
+            const readStarted=performance.now();
             const reader=new FileReader();
-            reader.onerror=()=>reject(Error('Falha ao ler captura WebP'));
-            reader.onload=()=>resolve({...data,image:reader.result,readbackMs});
+            reader.onerror=()=>reject(Error('Falha ao ler captura'));
+            reader.onload=()=>resolve({...data,image:reader.result,readbackMs,snapshotMs,blobCallbackMs:Math.max(0,readbackMs-snapshotMs),serializeMs:performance.now()-readStarted});
             reader.readAsDataURL(blob);
           },type,quality);
+          snapshotMs=performance.now()-submitted;
         }));
       }
     }catch(error){await Promise.allSettled(pending);throw error;}

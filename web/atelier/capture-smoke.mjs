@@ -20,14 +20,14 @@ try{
     const requests=Array.from({length:12},(_,i)=>({frame:Math.floor(i*(engine.length-1)/11),mouth:(i%3)/2}));
     const before=requests.map(({frame,mouth})=>engine.render(frame,{mouth}).image);
     const after=[];
-    for(let i=0;i<requests.length;i+=4)after.push(...(await engine.captureBatch(requests.slice(i,i+4))).items.map(x=>x.image));
+    for(let i=0;i<requests.length;i+=8)after.push(...(await engine.captureBatch(requests.slice(i,i+8))).items.map(x=>x.image));
     const jpeg=await engine.captureBatch(requests.slice(0,4),{type:"image/jpeg",quality:.92});
     const jpegAgain=await engine.captureBatch(requests.slice(0,4),{type:"image/jpeg",quality:.92});
     const jpegValid=jpeg.items.length===4&&jpeg.items.every((x,i)=>x.image.startsWith("data:image/jpeg;base64,")&&x.image===jpegAgain.items[i].image);
     let rejectedFormat=false;
     try{await engine.captureBatch(requests.slice(0,1),{type:"image/png"});}catch{rejectedFormat=true;}
     let oversized=false;
-    try{await engine.captureBatch(requests.slice(0,5));}catch{oversized=true;}
+    try{await engine.captureBatch(requests.slice(0,9));}catch{oversized=true;}
     return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized,jpegValid,rejectedFormat};
   },plan);
   assert.deepEqual(result,{count:12,identical:true,oversized:true,jpegValid:true,rejectedFormat:true});

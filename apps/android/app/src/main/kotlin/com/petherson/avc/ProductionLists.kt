@@ -479,7 +479,7 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                             catch(e:Exception){message=safeError(e)}
                             finally{busy=false}
                         }
-                    },modifier=Modifier.fillMaxWidth()){Text("Salvar configuração")}
+                    },modifier=Modifier.fillMaxWidth().testTag("provider-save-"+provider.id)){Text("Salvar configuração")}
                 if(provider.configured)DestructiveButton(onClick={remove=true},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Remover credencial")}
             }
             var testOpen by rememberSaveable{mutableStateOf(false)}

@@ -25,5 +25,5 @@ object ProviderValidation {
         val value=(obj?.get("detail") as? JsonPrimitive)?.takeIf { it.isString }?.content
         return value?.takeIf { it in messages }
     }
-    fun message(code: String?): String? = messages[code]
+    fun message(code: String?): String? = code?.let { messages[it] }
 }

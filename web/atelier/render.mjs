@@ -96,6 +96,7 @@ try{
           assert.ok(image.startsWith('data:'+captureType+';base64,'),'Captura inválida');
           if(f===repeat)repeatCapture=image;
           const bytes=Buffer.from(image.slice(image.indexOf(',')+1),'base64');
+          if(bytes.length===0)throw Error("Quadro codificado vazio");
           metrics.push(data);
           if(keyframes.has(f)){
             const full=vid+'-frame-'+String(f).padStart(4,'0')+(captureCodec==='jpeg'?'.jpg':'.webp');

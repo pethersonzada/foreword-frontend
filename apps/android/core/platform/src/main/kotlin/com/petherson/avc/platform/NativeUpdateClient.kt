@@ -128,6 +128,7 @@ class NativeUpdateClient(context: Context) {
             check(prefs.edit().putLong("highest_"+ch,code)
                 .putLong("lastSuccessfulCheck_"+ch,System.currentTimeMillis()).commit())
             if (code == installed) return@withContext null
+            directory.listFiles()?.filter { it.name.matches(Regex("[a-f0-9]{64}\\.part\\.apk")) && it.name != m.getString("sha256")+".part.apk" }?.forEach { it.delete() }
             candidate = m
             UpdateOffer(code,m.getString("versionName"),m.getString("sha256"),m.getLong("size"),
                 m.getString("changelog"),m.getBoolean("critical"))

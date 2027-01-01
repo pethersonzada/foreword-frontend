@@ -3,6 +3,12 @@ set -Eeuo pipefail
 # setup-sdk.sh runs as a child process: its PATH does not reach this sibling.
 : "${ANDROID_HOME:?Android SDK root missing}"
 : "${JAVA_HOME:?Java 21 root missing}"
+: "${RUNNER_TEMP:?Runner temp root missing}"
+# Refuse to validate a runner-preinstalled SDK instead of the pinned installation.
+[[ "$ANDROID_HOME" == "$RUNNER_TEMP/android-sdk" ]] || {
+  printf 'Android SDK root mismatch: expected the isolated setup-sdk.sh directory\n' >&2
+  exit 1
+}
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 mkdir -p emulator-evidence
 exec > >(tee emulator-evidence/sdk-check.log) 2>&1

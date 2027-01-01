@@ -297,17 +297,26 @@ jobs:
           grep -Fx "frontend=$GITHUB_SHA" revisions.txt
           grep -Fx 'backend=a5887a32ddb1c814aef01d8be9a1c5d8526c2893' revisions.txt
           grep -Fx 'atelier=43cfb04ebe3e9cfbb54d86bd18bef5ebc766adb2' revisions.txt
+      - name: Benchmark host preflight
+        id: benchmark_host
+        continue-on-error: true
+        run: bash infra/ci/emulator-preflight.sh
+      - name: Setup emulator SDK
+        id: benchmark_install
+        if: steps.benchmark_host.outcome == 'success'
+        continue-on-error: true
+        run: bash infra/ci/setup-sdk.sh "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+      # GITHUB_ENV and GITHUB_PATH take effect only in the next Actions step.
+      - name: Verify installed benchmark SDK
+        id: benchmark_sdk
+        if: steps.benchmark_install.outcome == 'success'
+        continue-on-error: true
+        run: bash infra/ci/check-sdk.sh
       - name: Prepare exactly pinned render stack
         run: bash infra/ci/setup-isolated-backend.sh
       - name: Same-runner cinema baseline without emulator
         continue-on-error: true
         run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json cinema-720 benchmark/isolated-cinema720
-      - name: Setup emulator SDK
-        id: benchmark_sdk
-        continue-on-error: true
-        run: |
-          bash infra/ci/setup-sdk.sh "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
-          bash infra/ci/check-sdk.sh
       - name: Start identical two-core software-rendered Android emulator
         if: steps.benchmark_sdk.outcome == 'success'
         run: |
@@ -352,5 +361,7 @@ jobs:
         if: always()
         with:
           name: atelier-render-benchmark-attempt-${{ github.run_attempt }}
-          path: benchmark/
+          path: |
+            benchmark/
+            emulator-evidence/
           retention-days: 7

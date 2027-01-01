@@ -101,10 +101,11 @@ try{
           if(metrics.length%30===0||metrics.length===frames.length)console.log(`AVC_RENDER frames_progress done=${metrics.length} total=${frames.length} elapsed_ms=${Math.round(performance.now()-begun)} drain_ms=${Math.round(encoderDrainMs)}`);
         }
       }
-      const before=(await feature(repeat)).image;
+      const captureOne=async frame=>(await page.evaluate(({request,type})=>window.atelier.captureBatch([request],{type,quality:.92}),{request:frameRequest(frame),type:captureType})).items[0].image;
+      const before=await captureOne(repeat);
       assert.equal(before,repeatCapture,'Captura em lote alterou os pixels');
       await feature(frames.at(-1));
-      assert.equal((await feature(repeat)).image,before,'Busca fora de ordem mudou os pixels');
+      assert.equal(await captureOne(repeat),before,'Busca fora de ordem mudou os pixels');
     }finally{child?.stdin.end();}
     const flush=performance.now();
     if(finished)assert.equal((await finished)[0],0);

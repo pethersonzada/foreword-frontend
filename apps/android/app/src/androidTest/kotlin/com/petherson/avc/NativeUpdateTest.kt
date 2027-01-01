@@ -91,13 +91,16 @@ class NativeUpdateTest {
         val prefs=context.getSharedPreferences("avc_updates_v1",Context.MODE_PRIVATE)
         prefs.edit().putString("channel","stable").putBoolean("auto",true).putBoolean("wifi",false)
             .putLong("highest_stable",31).putString("history","fixture").commit()
+        prefs.edit().putLong("lastSuccessfulCheck_stable",1234L).commit()
         try {
             val client=NativeUpdateClient(context)
             val settings=client.settings()
             assertEquals("stable",settings.channel)
+            assertEquals(1234L,settings.lastSuccessfulCheck)
             assertTrue(settings.auto); assertFalse(settings.wifi); assertEquals("fixture",settings.history)
             client.configure("experimental",false,true)
             assertEquals(31L,prefs.getLong("highest_stable",0))
+            assertEquals(0L,client.settings().lastSuccessfulCheck)
             var rejected=false
             try { client.check() } catch (_: IllegalStateException) { rejected=true }
             assertTrue("Preview must never contact production update service",rejected)

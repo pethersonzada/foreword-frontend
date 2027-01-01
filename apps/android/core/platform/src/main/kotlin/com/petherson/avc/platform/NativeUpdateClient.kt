@@ -76,7 +76,7 @@ class NativeUpdateClient(context: Context) {
             val installed = info()
             UpdateSettings(version(installed),installed.versionName.orEmpty(),channel(),prefs.getBoolean("auto",false),
                 prefs.getBoolean("wifi",true),prefs.getString("history","").orEmpty(),pending(),
-                prefs.getLong("lastSuccessfulCheck",0L))
+                prefs.getLong("lastSuccessfulCheck_"+channel(),0L))
         }
     }
     suspend fun configure(channel: String, auto: Boolean, wifi: Boolean) = lock.withLock {
@@ -126,7 +126,7 @@ class NativeUpdateClient(context: Context) {
             val code = m.getLong("versionCode")
             check(code >= prefs.getLong("highest_"+ch,0)) { "Manifesto antigo rejeitado" }
             check(prefs.edit().putLong("highest_"+ch,code)
-                .putLong("lastSuccessfulCheck",System.currentTimeMillis()).commit())
+                .putLong("lastSuccessfulCheck_"+ch,System.currentTimeMillis()).commit())
             if (code == installed) return@withContext null
             candidate = m
             UpdateOffer(code,m.getString("versionName"),m.getString("sha256"),m.getLong("size"),

@@ -279,7 +279,7 @@ jobs:
 
   benchmark:
     # Diagnostic only: never converts failed Android instrumentation into a PASS.
-    if: ${{ always() && (needs.emulator.result == 'success' || needs.emulator.result == 'failure') && github.event.repository.private == false }}
+    if: ${{ always() && !cancelled() && github.event.repository.private == false }}
     needs: emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -288,17 +288,32 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        continue-on-error: true
         with:
           name: native-ui-api35-evidence-attempt-${{ github.run_attempt }}
           path: captured
       - name: Verify exact synthetic board and candidate pins
         run: |
           set -euo pipefail
-          cd captured/native-evidence
-          sha256sum -c render-benchmark-board.sha256
-          grep -Fx "frontend=$GITHUB_SHA" revisions.txt
-          grep -Fx 'backend=b2cc7bb1f926c88ba6b45019ec4e42874e690b35' revisions.txt
-          grep -Fx "atelier=$GITHUB_SHA" revisions.txt
+          mkdir -p benchmark-input benchmark
+          if [ -s captured/native-evidence/render-benchmark-board.json ]; then
+            # A present but invalid board must fail closed; never silently replace it.
+            (cd captured/native-evidence
+              sha256sum -c render-benchmark-board.sha256
+              grep -Fx "frontend=$GITHUB_SHA" revisions.txt
+              grep -Fx 'backend=b2cc7bb1f926c88ba6b45019ec4e42874e690b35' revisions.txt
+              grep -Fx "atelier=$GITHUB_SHA" revisions.txt)
+            cp captured/native-evidence/render-benchmark-board.json benchmark-input/board.json
+            cp captured/native-evidence/revisions.txt benchmark-input/revisions.txt
+            printf '%s\n' same-run > benchmark/board-source.txt
+          else
+            # Reference fixture is the exact synthetic 939-frame board from
+            # cycle 8; this diagnostic never certifies Android functionality.
+            echo '060475debee6c29fe6fd7888dd83d634a6c3fdb75247a363f67baa442df9d203  infra/ci/fixtures/render-benchmark-939.json' | sha256sum -c -
+            cp infra/ci/fixtures/render-benchmark-939.json benchmark-input/board.json
+            printf 'frontend=%s\nbackend=b2cc7bb1f926c88ba6b45019ec4e42874e690b35\natelier=%s\n' "$GITHUB_SHA" "$GITHUB_SHA" > benchmark-input/revisions.txt
+            printf '%s\n' fixed-reference-not-android-proof > benchmark/board-source.txt
+          fi
       - name: Benchmark host preflight
         id: benchmark_host
         continue-on-error: true
@@ -315,10 +330,12 @@ jobs:
         continue-on-error: true
         run: bash infra/ci/check-sdk.sh
       - name: Prepare exactly pinned render stack
-        run: bash infra/ci/setup-isolated-backend.sh
+        run: |
+          bash infra/ci/setup-isolated-backend.sh
+          cmp native-evidence/revisions.txt benchmark-input/revisions.txt
       - name: Same-runner cinema baseline without emulator
         continue-on-error: true
-        run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json cinema-720 benchmark/isolated-cinema720
+        run: bash infra/ci/benchmark-case.sh benchmark-input/board.json cinema-720 benchmark/isolated-cinema720
       - name: Start identical two-core software-rendered Android emulator
         if: steps.benchmark_sdk.outcome == 'success'
         run: |
@@ -338,7 +355,7 @@ jobs:
       - name: Same board and cinema settings with emulator running
         if: steps.benchmark_sdk.outcome == 'success'
         continue-on-error: true
-        run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json cinema-720 benchmark/emulator-cinema720
+        run: bash infra/ci/benchmark-case.sh benchmark-input/board.json cinema-720 benchmark/emulator-cinema720
       - name: Preserve the original 1049-frame workload with the emulator running
         if: steps.benchmark_sdk.outcome == 'success'
         continue-on-error: true
@@ -357,14 +374,14 @@ jobs:
       - name: Existing economy profile comparison (not a candidate quality change)
         if: steps.benchmark_sdk.outcome == 'success'
         continue-on-error: true
-        run: bash infra/ci/benchmark-case.sh captured/native-evidence/render-benchmark-board.json economy-720 benchmark/emulator-economy720
+        run: bash infra/ci/benchmark-case.sh benchmark-input/board.json economy-720 benchmark/emulator-economy720
       - name: Verify all benchmark cases completed
         if: always()
         run: |
           set -euo pipefail
           timeout 10 adb emu kill || true
           mkdir -p benchmark
-          cp captured/native-evidence/revisions.txt benchmark/revisions.txt
+          cp benchmark-input/revisions.txt benchmark/revisions.txt
           for condition in isolated-cinema720; do
             test "$(cat "benchmark/$condition/exit-status.txt")" = 0
             test -s "benchmark/$condition/candidate.mp4"

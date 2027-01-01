@@ -17,4 +17,5 @@ def interpolate(done=30, total=939, elapsed=1000, drain=0):
     assert "${" not in value, "Unrecognized expression in progress protocol"
     return value
 assert backend_pattern.fullmatch(interpolate()), "Backend ignores progress event"
+assert backend_pattern.fullmatch(interpolate(done=939,total=939,elapsed=321000,drain=2))
 print("Backend progress protocol: PASS")

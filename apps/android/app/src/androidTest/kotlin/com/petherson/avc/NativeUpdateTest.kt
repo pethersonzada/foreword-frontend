@@ -132,6 +132,7 @@ class NativeUpdateTest {
             client.configure("experimental",false,true)
             assertEquals(31L,prefs.getLong("highest_stable",0))
             assertEquals(0L,client.settings().lastSuccessfulCheck)
+            assertNull(client.settings().availableVersion)
             var rejected=false
             try { client.check() } catch (_: IllegalStateException) { rejected=true }
             assertTrue("Preview must never contact production update service",rejected)

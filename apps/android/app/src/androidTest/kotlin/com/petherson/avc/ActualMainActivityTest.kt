@@ -55,7 +55,7 @@ class ActualMainActivityTest {
             waitText("openai/gpt-oss-20b")
             fill("Chave de API","fixture-key-not-real")
             compose.onNodeWithTag("provider-model-groq-openai/gpt-oss-20b").performScrollTo().assertIsOff().performClick().assertIsOn()
-            compose.onNodeWithText("Ativar provedor").performScrollTo().performClick()
+            compose.onNodeWithTag("provider-enabled-groq").performScrollTo().assertIsOff().performClick().assertIsOn()
             compose.onNodeWithText("Confirmo que a conta está limitada ao uso gratuito.").performScrollTo().performClick()
             compose.onNodeWithText("Salvar configuração").performScrollTo().performClick()
             try {

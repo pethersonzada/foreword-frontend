@@ -57,7 +57,7 @@ class ActualMainActivityTest {
             compose.onNodeWithTag("provider-model-groq-openai/gpt-oss-20b").performScrollTo().assertIsOff().performClick().assertIsOn()
             compose.onNodeWithTag("provider-enabled-groq").performScrollTo().assertIsOff().performClick().assertIsOn()
             compose.onNodeWithTag("provider-free-attested-groq").performScrollTo().assertIsOff().performClick().assertIsOn()
-            compose.onNodeWithText("Salvar configuração").performScrollTo().performClick()
+            compose.onNodeWithTag("provider-save-groq").assertIsEnabled().performScrollTo().performClick()
             try {
                 compose.waitUntil(timeoutMillis=30000){
                     compose.onAllNodes(hasText("Configurado e ativado")).fetchSemanticsNodes().isNotEmpty()

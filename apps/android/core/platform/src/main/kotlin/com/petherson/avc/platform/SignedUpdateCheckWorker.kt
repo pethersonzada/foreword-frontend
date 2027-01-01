@@ -3,8 +3,6 @@ package com.petherson.avc.platform
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import androidx.work.BackoffPolicy
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
 /** Checks signed metadata only; download and installation remain user-initiated. */
@@ -12,7 +10,7 @@ class SignedUpdateCheckWorker(context: Context, params: WorkerParameters) : Coro
     override suspend fun doWork(): Result {
         if (applicationContext.packageName != NativeUpdateProtocol.PACKAGE) return Result.success()
         val client = NativeUpdateClient(applicationContext)
-        val settings = client.settings()
+        val settings = try { client.settings() } catch (e: CancellationException) { throw e } catch (_: Exception) { return Result.retry() }
         if (!settings.auto) return Result.success()
         val interval = if (settings.frequency == "weekly") 7L else 1L
         if (settings.lastSuccessfulCheck > 0 && System.currentTimeMillis() - settings.lastSuccessfulCheck < interval * 86_400_000L) return Result.success()

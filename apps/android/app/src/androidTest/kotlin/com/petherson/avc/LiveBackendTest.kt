@@ -74,7 +74,7 @@ class LiveBackendTest {
         compose.onNodeWithTag("provider-model-groq-openai/gpt-oss-20b").performScrollTo().assertIsOff().performClick().assertIsOn()
         compose.onNodeWithTag("provider-enabled-groq").performScrollTo().assertIsOff().performClick().assertIsOn()
         compose.onNodeWithTag("provider-free-attested-groq").performScrollTo().assertIsOff().performClick().assertIsOn()
-        compose.onNodeWithText("Salvar configuração").performScrollTo().performClick()
+        compose.onNodeWithTag("provider-save-groq").assertIsEnabled().performScrollTo().performClick()
         waitText("Configurado e ativado",30000)
         assertTrue(runBlocking{sessions.api.providers().providers.first{it.id=="groq"}}.enabled)
         capture("provider")

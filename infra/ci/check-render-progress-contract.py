@@ -19,4 +19,6 @@ def interpolate(done=30, total=939, elapsed=1000, drain=0):
 assert backend_pattern.fullmatch(interpolate()), "Backend ignores progress event"
 assert backend_pattern.fullmatch(interpolate(done=939,total=939,elapsed=321000,drain=2))
 assert backend_pattern.fullmatch(interpolate(done=1,total=939,elapsed=1,drain=0))
+assert backend_pattern.fullmatch(interpolate(done=30,total=939,elapsed=15000,drain=0))
+assert backend_pattern.fullmatch(interpolate(done=60,total=939,elapsed=29000,drain=1))
 print("Backend progress protocol: PASS")

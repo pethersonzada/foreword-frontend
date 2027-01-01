@@ -279,7 +279,7 @@ jobs:
 
   benchmark:
     # Diagnostic only: never converts failed Android instrumentation into a PASS.
-    if: ${{ always() && (needs.emulator.result == 'success' || needs.emulator.result == 'failure') && github.ref == 'refs/heads/main' && github.event.repository.private == false }}
+    if: ${{ always() && (needs.emulator.result == 'success' || needs.emulator.result == 'failure') && github.event.repository.private == false }}
     needs: emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 100

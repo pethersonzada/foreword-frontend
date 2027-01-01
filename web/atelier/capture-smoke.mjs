@@ -21,10 +21,13 @@ try{
     const before=requests.map(({frame,mouth})=>engine.render(frame,{mouth}).image);
     const after=[];
     for(let i=0;i<requests.length;i+=4)after.push(...(await engine.captureBatch(requests.slice(i,i+4))).items.map(x=>x.image));
+    const jpeg=await engine.captureBatch(requests.slice(0,4),{type:"image/jpeg",quality:.92});
+    const jpegAgain=await engine.captureBatch(requests.slice(0,4),{type:"image/jpeg",quality:.92});
+    const jpegValid=jpeg.items.length===4&&jpeg.items.every((x,i)=>x.image.startsWith("data:image/jpeg;base64,")&&x.image===jpegAgain.items[i].image);
     let oversized=false;
     try{await engine.captureBatch(requests.slice(0,5));}catch{oversized=true;}
-    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized};
+    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized,jpegValid};
   },plan);
-  assert.deepEqual(result,{count:12,identical:true,oversized:true});
+  assert.deepEqual(result,{count:12,identical:true,oversized:true,jpegValid:true});
   console.log('PASS: 12 complete 720p WebP frames, byte-identical and ordered; oversized batch refused.');
 }finally{await browser?.close();await server.close();}

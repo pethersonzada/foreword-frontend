@@ -90,7 +90,10 @@ class NativeUpdateClient(context: Context) {
     }
     suspend fun setFrequency(value: String) = lock.withLock {
         require(value == "daily" || value == "weekly") { "Frequência inválida" }
-        withContext(Dispatchers.IO) { check(prefs.edit().putString("frequency",value).commit()) }
+        withContext(Dispatchers.IO) {
+            check(prefs.edit().putString("frequency",value).commit())
+            if (prefs.getBoolean("auto",false)) UpdateScheduler.sync(ctx,true,value,prefs.getBoolean("wifi",true))
+        }
     }
     private fun connect(url: String): HttpsURLConnection {
         require(url.startsWith(origin + "/"))

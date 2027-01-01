@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.LocalActivity
 import com.petherson.avc.platform.JobNotifications
@@ -370,7 +371,7 @@ private fun CreateScreen(draft: DraftViewModel, api: ProductionRepository?, onOp
                 SelectionChip(selected=style==option,onClick={draft.changeStyle(option)},label={Text(option)})
             }
         }
-        TertiaryButton(onClick={advanced=!advanced},modifier=Modifier.fillMaxWidth()){
+        TertiaryButton(onClick={advanced=!advanced},modifier=Modifier.fillMaxWidth().semantics{stateDescription=if(advanced)"Expandido" else "Recolhido"}){
             Text(if(advanced)"Ocultar opções avançadas" else "Mais opções",Modifier.weight(1f))
             Icon(if(advanced)Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,null)
         }
@@ -391,7 +392,7 @@ private fun CreateScreen(draft: DraftViewModel, api: ProductionRepository?, onOp
             }
         }
         if(IdeaPrompt.length(prompt)>IdeaPrompt.MAX) Text("Reduza a ideia para até 3.000 caracteres. Seu texto não foi cortado.",color=MaterialTheme.colorScheme.error)
-        if(target !in targets) Text("Selecione um provedor disponível em Opções avançadas.",color=MaterialTheme.colorScheme.error)
+        if(target !in targets) Text("Selecione um provedor disponível em Mais opções.",color=MaterialTheme.colorScheme.error)
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         feedback?.let{Text(it,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }

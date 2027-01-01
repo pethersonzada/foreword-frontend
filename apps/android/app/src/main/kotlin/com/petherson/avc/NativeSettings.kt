@@ -66,6 +66,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
     var operation by remember { mutableStateOf("idle") }
     var downloading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var paused by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var message by remember { mutableStateOf<String?>(null) }
     fun action(block: suspend () -> Unit) {
@@ -166,13 +167,14 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
                 Text(if (ready) "APK verificado" else if (progress >= 1f && downloading) "Verificando integridade…" else "${(progress * 100).toInt()}% baixado",style=MaterialTheme.typography.bodySmall)
             }
             SecondaryButton(enabled=!busy && !ready && !current.pendingInstall,onClick={action {
-                operation = "downloading"; downloading = true
+                paused = false; operation = "downloading"; downloading = true
                 client.download { received,total ->
                     // State is updated on the Compose scope, not the IO thread.
                     scope.launch { progress = if(total>0) (received.toDouble()/total).toFloat().coerceIn(0f,1f) else 0f }
                 };ready=true;message="APK verificado."
             }},modifier=Modifier.fillMaxWidth()){Text("Baixar / retomar")}
-            if (downloading) TextButton(onClick = { runningJob?.cancel(); message = "Download pausado. Você pode retomá-lo." }) { Text("Pausar download") }
+            if (paused && !downloading) Text("Download pausado. O arquivo parcial será reaproveitado.",style=MaterialTheme.typography.bodySmall)
+            if (downloading) TextButton(onClick = { paused = true; runningJob?.cancel(); message = "Download pausado. Você pode retomá-lo." }) { Text("Pausar download") }
             if (ready) PrimaryButton(enabled=production && !busy && canInstall && !current.pendingInstall,
                 onClick={action {
                     when(client.install(idle=canInstall)) {

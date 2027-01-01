@@ -462,7 +462,7 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                     verticalAlignment=Alignment.CenterVertically){
                     Text("Ativar provedor",Modifier.weight(1f));Switch(enabled,onCheckedChange=null)
                 }
-                Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(attested,enabled=!busy,role=Role.Checkbox,onValueChange={attested=it}),
+                Row(Modifier.fillMaxWidth().testTag("provider-free-attested-"+provider.id).heightIn(min=48.dp).toggleable(attested,enabled=!busy,role=Role.Checkbox,onValueChange={attested=it}),
                     verticalAlignment=Alignment.CenterVertically){
                     Checkbox(attested,onCheckedChange=null);Text("Confirmo que a conta está limitada ao uso gratuito.")
                 }

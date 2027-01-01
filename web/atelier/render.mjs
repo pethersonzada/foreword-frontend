@@ -62,10 +62,14 @@ try{
     const keyframes=new Set(plan.shots.flatMap(shot=>[.19,.53,.81].map(t=>Math.min(shot.end-1,shot.first+Math.floor(t*(shot.end-shot.first))))));
     const frames=stills?[...keyframes]:Array.from({length:plan.frames},(_,i)=>i);
     let transferMs=0,encoderDrainMs=0;
+    const mouthByFrame=new Float32Array(plan.frames);
+    for(const clip of speech){
+      const start=Math.max(0,Math.ceil(clip.first*30));
+      const end=Math.min(plan.frames,Math.ceil(clip.last*30));
+      for(let frame=start;frame<end;frame++)mouthByFrame[frame]=clip.mouth[Math.floor((frame/30-clip.first)*30)]??0;
+    }
     const frameRequest=frame=>{
-      const time=frame/30;
-      const clip=speech.find(s=>time>=s.first&&time<s.last);
-      return {frame,mouth:clip?.mouth[Math.floor((time-clip.first)*30)]??0};
+      return {frame,mouth:mouthByFrame[frame]};
     };
     const feature=async frame=>page.evaluate(({frame,mouth,measureGpu})=>
       window.atelier.render(frame,{mouth,measureGpu}),{...frameRequest(frame),measureGpu});

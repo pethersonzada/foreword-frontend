@@ -86,6 +86,18 @@ class NativeUpdateTest {
             assertArrayEquals(byteArrayOf(1,2),file.readBytes())
         } finally { file.delete() }
     }
+    @Test fun interruptedTransferPreservesPartialBytes() {
+        val file=java.io.File.createTempFile("update-paused-",".part",context.cacheDir)
+        try {
+            file.writeBytes(byteArrayOf(1,2))
+            val connection=FixtureConnection(206,byteArrayOf(3,4),"bytes 2-3/4")
+            var rejected=false
+            try { NativeUpdateProtocol.transfer(connection,file,2,4,{false},{_,_->}) }
+            catch (_: java.io.IOException) { rejected=true }
+            assertTrue(rejected)
+            assertArrayEquals(byteArrayOf(1,2),file.readBytes())
+        } finally { file.delete() }
+    }
     @Test fun legacySettingsArePreservedAndPreviewCannotContactProduction() = runBlocking {
         assertEquals("com.petherson.avc.nativepreview",context.packageName)
         val prefs=context.getSharedPreferences("avc_updates_v1",Context.MODE_PRIVATE)

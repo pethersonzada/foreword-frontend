@@ -59,6 +59,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
     var preferencesExpanded by rememberSaveable { mutableStateOf(false) }
     var settings by remember { mutableStateOf<UpdateSettings?>(null) }
     var offer by remember { mutableStateOf<UpdateOffer?>(null) }
+    var checkedCurrent by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -100,7 +101,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
         LinearProgressIndicator(Modifier.fillMaxWidth())
     }
     settings?.let { current ->
-        Surface(color=MaterialTheme.colorScheme.surfaceContainer,shape=MaterialTheme.shapes.medium,modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text("Versão instalada",style=MaterialTheme.typography.labelLarge);Text(current.installedName,style=MaterialTheme.typography.titleLarge)} }
+        Surface(color=MaterialTheme.colorScheme.surfaceContainer,shape=MaterialTheme.shapes.medium,modifier=Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){Text(when { current.pendingInstall -> "Instalação pendente"; offer != null -> "Atualização disponível"; checkedCurrent -> "Seu Foreword está atualizado"; else -> "Verifique se há atualizações" },style=MaterialTheme.typography.titleMedium);Text("Versão instalada",style=MaterialTheme.typography.labelLarge);Text(current.installedName,style=MaterialTheme.typography.titleLarge)} }
         Text(if (current.lastSuccessfulCheck > 0L)
             "Última verificação bem-sucedida: " + java.text.DateFormat.getDateTimeInstance(
                 java.text.DateFormat.SHORT, java.text.DateFormat.SHORT
@@ -109,8 +110,9 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         PrimaryButton(enabled = production && !busy && !current.pendingInstall,onClick={ action {
-            offer = null; ready=false; progress=0f
+            checkedCurrent = false; offer = null; ready=false; progress=0f
             offer = client.check()
+            checkedCurrent = offer == null
             if(offer==null) message="Você já tem a versão mais recente deste canal."
         }},modifier=Modifier.fillMaxWidth()) { Text("Verificar atualizações") }
         HorizontalDivider()
@@ -122,7 +124,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("experimental","stable").forEach { channel ->
                 SelectionChip(selected = current.channel == channel, enabled = !busy && !current.pendingInstall,
-                    onClick = { action { offer = null; ready = false; progress=0f; client.configure(channel,current.auto,current.wifi) } },
+                    onClick = { action { checkedCurrent = false; offer = null; ready = false; progress=0f; client.configure(channel,current.auto,current.wifi) } },
                     modifier = Modifier.heightIn(min = 48.dp),
                     label = { Text(if (channel == "stable") "Estável" else "Experimental") })
             }

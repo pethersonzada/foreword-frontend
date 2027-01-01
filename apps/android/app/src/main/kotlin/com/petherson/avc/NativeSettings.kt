@@ -144,6 +144,14 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
             Text("Baixar somente por Wi-Fi",Modifier.weight(1f))
             Switch(current.wifi,onCheckedChange=null,enabled=!busy && !current.pendingInstall)
         }
+        Text("Frequência das verificações",style=MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("daily" to "Diária","weekly" to "Semanal").forEach { (frequency,label) ->
+                SelectionChip(selected=current.frequency==frequency,enabled=current.auto && !busy && !current.pendingInstall,
+                    onClick={ action { client.setFrequency(frequency) } },
+                    modifier=Modifier.heightIn(min=48.dp),label={Text(label)})
+            }
+        }
         Text(if(current.channel=="stable")"Estável: versões aprovadas para uso regular. Uma versão anterior à instalada não será oferecida." else "Experimental: recebe versões de teste. Ao voltar ao canal estável, aguarde uma versão mais recente; o aplicativo não será rebaixado.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!production) Text("O preview não consulta nem instala atualizações de produção.")

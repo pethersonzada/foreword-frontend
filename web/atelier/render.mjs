@@ -23,6 +23,8 @@ const measureGpu=process.env.ATELIER_MEASURE_GPU!=='0';
 const captureCodec=process.env.ATELIER_CAPTURE_CODEC??"jpeg";
 assert.ok(["jpeg","webp"].includes(captureCodec),"Codec de captura inválido");
 const captureType=captureCodec==="jpeg"?"image/jpeg":"image/webp";
+const captureMethod=process.env.ATELIER_READBACK??(!measureGpu&&width===720&&process.env.ATELIER_BACKEND!=='webgpu'?'pbo':'canvas');
+assert.ok(["canvas","pbo"].includes(captureMethod),"Método de captura inválido");
 await fs.mkdir(local,{recursive:true});
 const port=Number(process.env.ATELIER_PORT??4194);
 const server=await createServer({server:{host:'127.0.0.1',port,strictPort:true,hmr:false,watch:null}});
@@ -39,7 +41,7 @@ try{
     page.on('pageerror',error=>errors.push(error.message));
     await page.goto('http://127.0.0.1:'+port+'/atelier/index.html');
     await page.waitForFunction(()=>Boolean(window.Atelier));
-    const options={architecture,width,height,economy:process.env.ATELIER_ECONOMY==='1',backend:process.env.ATELIER_BACKEND??'webgl'};
+    const options={architecture,width,height,headlessCapture:process.env.ATELIER_HEADLESS_CAPTURE==='1',economy:process.env.ATELIER_ECONOMY==='1',backend:process.env.ATELIER_BACKEND??'webgl'};
     const launch=await page.evaluate(([project,options])=>window.Atelier.create(project,options),[source,options]);
     assert.equal(launch.length,plan.frames);
     if(process.env.ATELIER_GPU==='1'){
@@ -88,7 +90,7 @@ try{
       window.atelier.render(frame,{mouth,measureGpu,type}),{...frameRequest(frame),measureGpu,type:captureType});
     const repeat=frames[Math.floor(frames.length/3)];
     let repeatCapture;
-    const batchSize=measureGpu?1:8;
+    const batchSize=measureGpu?1:captureMethod==='pbo'?8:4;
     let lastProgress=performance.now();
     const capture=async group=>{
       const from=performance.now();
@@ -97,7 +99,7 @@ try{
         const data=await feature(group[0]);
         items=[data];browserElapsedMs=data.poseMs+data.submitMs+data.readbackMs;
       }else{
-        const result=await page.evaluate(({requests,type})=>window.atelier.captureBatch(requests,{type,quality:.92}),{requests:group.map(frameRequest),type:captureType});
+        const result=await page.evaluate(({requests,type,method})=>window.atelier.captureBatch(requests,{type,quality:.92,method}),{requests:group.map(frameRequest),type:captureType,method:captureMethod});
         items=result.items;browserElapsedMs=result.elapsedMs;
       }
       assert.equal(items.length,group.length);
@@ -138,7 +140,7 @@ try{
           if(metrics.length%30===0||metrics.length===frames.length){
             const now=performance.now();
             console.log(`AVC_RENDER frames_progress done=${metrics.length} total=${frames.length} elapsed_ms=${Math.round(now-begun)} drain_ms=${Math.round(encoderDrainMs)}`);
-            console.log(`AVC_DIAGNOSTIC pipeline done=${metrics.length} capture_ms=${Math.round(captureBatchMs)} pose_ms=${Math.round(sum('poseMs'))} submit_ms=${Math.round(sum('submitMs'))} snapshot_ms=${Math.round(sum('snapshotMs'))} callback_ms=${Math.round(sum('blobCallbackMs'))} serialize_ms=${Math.round(sum('serializeMs'))} ipc_ms=${Math.round(transferMs)} copy_ms=${Math.round(nodeCopyMs)} wait_ms=${Math.round(producerWaitMs)} drain_ms=${Math.round(encoderDrainMs)} encoder_frames=${encoderFrame} encoder_media_us=${encoderMediaUs} delta_ms=${Math.round(now-lastProgress)}`);
+            console.log(`AVC_DIAGNOSTIC pipeline done=${metrics.length} capture_ms=${Math.round(captureBatchMs)} pose_ms=${Math.round(sum('poseMs'))} submit_ms=${Math.round(sum('submitMs'))} snapshot_ms=${Math.round(sum('snapshotMs'))} issue_ms=${Math.round(sum('issueMs'))} fence_ms=${Math.round(sum('fenceWaitMs'))} pixel_copy_ms=${Math.round(sum('pixelCopyMs'))} callback_ms=${Math.round(sum('blobCallbackMs'))} serialize_ms=${Math.round(sum('serializeMs'))} ipc_ms=${Math.round(transferMs)} copy_ms=${Math.round(nodeCopyMs)} wait_ms=${Math.round(producerWaitMs)} drain_ms=${Math.round(encoderDrainMs)} encoder_frames=${encoderFrame} encoder_media_us=${encoderMediaUs} delta_ms=${Math.round(now-lastProgress)}`);
             lastProgress=now;
           }
         }
@@ -178,8 +180,8 @@ try{
       execFileSync('ffmpeg',['-v','error','-xerror','-i',vid+'.mp4','-f','null','-']);
       await fs.writeFile(vid+'-ffprobe.json',JSON.stringify({muxMs,info},null,2));
     }
-    const report={architecture,width,height,frames:metrics.length,captureCodec,captureBatchMs,identification:launch.identification,elapsedMs,transferMs,
-      encoderDrainMs,encoderFlushMs,encoderWallMs,encoderFrame,encoderMediaUs,nodeCopyMs,producerWaitMs,evidenceWriteMs,poseTotalMs:sum('poseMs'),submitTotalMs:sum('submitMs'),snapshotTotalMs:sum('snapshotMs'),blobCallbackTotalMs:sum('blobCallbackMs'),serializeTotalMs:sum('serializeMs'),poseMedianMs:median(metrics.map(m=>m.poseMs)),
+    const report={architecture,width,height,frames:metrics.length,captureCodec,captureMethod,captureBatchMs,identification:launch.identification,elapsedMs,transferMs,
+      encoderDrainMs,encoderFlushMs,encoderWallMs,encoderFrame,encoderMediaUs,nodeCopyMs,producerWaitMs,evidenceWriteMs,poseTotalMs:sum('poseMs'),submitTotalMs:sum('submitMs'),snapshotTotalMs:sum('snapshotMs'),issueTotalMs:sum('issueMs'),fenceWaitTotalMs:sum('fenceWaitMs'),pixelCopyTotalMs:sum('pixelCopyMs'),blobCallbackTotalMs:sum('blobCallbackMs'),serializeTotalMs:sum('serializeMs'),poseMedianMs:median(metrics.map(m=>m.poseMs)),
       submitMedianMs:median(metrics.map(m=>m.submitMs)),readbackAndWebpMedianMs:median(metrics.map(m=>m.readbackMs)),
       rasterGpuMedianMs:measureGpu?median(metrics.map(m=>m.rasterGpuMs).filter(Number.isFinite)):null,contactMax:Math.max(...metrics.map(m=>m.contact)),
       callsMax:Math.max(...metrics.map(m=>m.calls)),trianglesMax:Math.max(...metrics.map(m=>m.triangles)),saved};

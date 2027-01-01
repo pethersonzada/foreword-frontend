@@ -3,6 +3,7 @@ import {compilePlan,locate,smooth} from './plan.js';
 import {makeInkActor} from './ink.js';
 import {createStage,createProp,groundShadow} from './stages.js';
 import {loadVolume} from './volume.js';
+import {createReadback} from './readback.js';
 import sample from './sample.json';
 
 const defaultLight={sky:'#efd4c5',floor:'#4c4260',key:'#ffd9ab',rim:'#a6b9f3',fog:'#343454',depth:17};
@@ -171,11 +172,31 @@ export async function createAtelier(plan=sample,options={}){
   }
   // Snapshot each rendered frame before drawing the next one, while Chromium
   // encodes earlier snapshots asynchronously. Keep the queue strictly bounded.
-  async function captureBatch(requests,{type="image/webp",quality=.92}={}){
+  let pixelReader;
+  async function captureBatch(requests,{type="image/webp",quality=.92,method='canvas'}={}){
     if(!["image/webp","image/jpeg"].includes(type)||quality<.8||quality>.95)throw Error("Formato de captura inválido");
     if(!Array.isArray(requests)||requests.length<1||requests.length>8)
       throw Error('Lote de captura inválido');
+    if(!['canvas','pbo'].includes(method))throw Error('Método de captura inválido');
     const started=performance.now(), pending=[];
+    if(method==='pbo'){
+      if(backend!=='webgl')throw Error('Captura PBO requer WebGL2');
+      const reader=pixelReader??=createReadback(context,width,height),slots=[];
+      try{
+        for(const {frame,mouth} of requests){
+          const data=render(frame,{capture:false,mouth});
+          const issuing=performance.now();
+          const slot=reader.issue();
+          slots.push({slot,data,issueMs:performance.now()-issuing});
+        }
+        const items=[];
+        for(const {slot,data,issueMs} of slots){
+          const result=await reader.collect(slot,type,quality);
+          items.push({...data,...result,issueMs,readbackMs:issueMs+result.fenceWaitMs+result.pixelCopyMs+result.snapshotMs+result.blobCallbackMs});
+        }
+        return {items,elapsedMs:performance.now()-started};
+      }finally{reader.dispose();}
+    }
     try{
       for(const {frame,mouth} of requests){
         const data=render(frame,{capture:false,mouth});
@@ -198,12 +219,12 @@ export async function createAtelier(plan=sample,options={}){
     const items=await Promise.all(pending);
     return {items,elapsedMs:performance.now()-started};
   }
-  const dispose=()=>{renderer.dispose();};
+  const dispose=()=>{pixelReader?.dispose();renderer.dispose();};
   render(0,{capture:false});
   return {length:author.frames,identification,render,captureBatch,author,canvas,dispose};
 }
 window.Atelier={async create(plan,options){
-  const instance=await createAtelier(plan,{...options,mount:document.body});
+  const instance=await createAtelier(plan,{...options,mount:options?.headlessCapture?undefined:document.body});
   window.atelier=instance;
   return {length:instance.length,identification:instance.identification};
 }};

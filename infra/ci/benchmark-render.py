@@ -11,7 +11,7 @@ import time
 
 assert os.environ.get("GITHUB_ACTIONS")=="true"
 sys.path.insert(0,os.environ["AVC_BACKEND_CHECKOUT"])
-from atelier_renderer import AtelierRenderer
+from pipeline_diagnostics import DiagnosticRenderer
 from render_worker import Ledger
 from cinema_direction import DirectionBoard
 
@@ -25,7 +25,7 @@ root=Path(os.environ["RUNNER_TEMP"])/("bench-"+out.name)
 root.mkdir(mode=0o700)
 ledger=Ledger(root)
 task=ledger.submit("synthetic-benchmark",board,profile)
-renderer=AtelierRenderer(os.environ["AVC_TEST_RENDER_CHECKOUT"],os.environ["AVC_TEST_RENDER_ASSETS"],os.environ["AVC_TEST_RENDER_PYTHON"],os.environ["AVC_TEST_RENDER_NODE"])
+renderer=DiagnosticRenderer(os.environ["AVC_TEST_RENDER_CHECKOUT"],os.environ["AVC_TEST_RENDER_ASSETS"],os.environ["AVC_TEST_RENDER_PYTHON"],os.environ["AVC_TEST_RENDER_NODE"])
 # CI-only diagnostic: the pinned backend discards renderer stderr. Capture it here
 # without modifying production behavior or leaking raw logs into artifacts.
 renderer_stderr=out/"renderer-stderr-private.log"

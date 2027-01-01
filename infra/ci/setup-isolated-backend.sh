@@ -21,6 +21,7 @@ git archive "$GITHUB_SHA" web atelier-tools | tar -x -C "$atelier"
 python3 -m venv "$RUNNER_TEMP/avc-api-env"
 "$RUNNER_TEMP/avc-api-env/bin/pip" install --only-binary=:all: -r "$repo/requirements.txt"
 (cd "$repo"; "$RUNNER_TEMP/avc-api-env/bin/python" "$GITHUB_WORKSPACE/infra/ci/test-isolated-provider.py")
+"$RUNNER_TEMP/avc-api-env/bin/python" "$GITHUB_WORKSPACE/infra/ci/test-pipeline-diagnostics.py" "$repo"
 python3 -m venv "$RUNNER_TEMP/avc-voice-env"
 "$RUNNER_TEMP/avc-voice-env/bin/pip" install --only-binary=:all: 'onnxruntime==1.23.2' 'onnx==1.19.1' 'numpy==2.2.6' 'scipy==1.15.3'
 (cd "$atelier/web";npm ci --no-audit --no-fund;npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1;npx playwright install --with-deps chromium;node atelier/capture-smoke.mjs)

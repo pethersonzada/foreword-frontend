@@ -145,6 +145,7 @@ try{
       submitMedianMs:median(metrics.map(m=>m.submitMs)),readbackAndWebpMedianMs:median(metrics.map(m=>m.readbackMs)),
       rasterGpuMedianMs:measureGpu?median(metrics.map(m=>m.rasterGpuMs).filter(Number.isFinite)):null,contactMax:Math.max(...metrics.map(m=>m.contact)),
       callsMax:Math.max(...metrics.map(m=>m.calls)),trianglesMax:Math.max(...metrics.map(m=>m.triangles)),saved};
+    console.log(`AVC_RENDER capture codec=${captureCodec} elapsed_ms=${Math.round(captureBatchMs)} frames=${metrics.length}`);
     console.log(`AVC_RENDER metrics pose_ms=${Math.round(report.poseMedianMs??0)} submit_ms=${Math.round(report.submitMedianMs??0)} readback_ms=${Math.round(report.readbackAndWebpMedianMs??0)} transfer_ms=${Math.round(report.transferMs)} drain_ms=${Math.round(report.encoderDrainMs)}`);
     await fs.writeFile(vid+(stills?'-stills':'')+'-metrics.json',JSON.stringify(report,null,2));
     console.log(JSON.stringify(report));

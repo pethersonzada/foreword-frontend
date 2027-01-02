@@ -190,7 +190,7 @@ internal val LocalAppearance=staticCompositionLocalOf{AppearanceChoice("system")
                 }},modifier=Modifier.fillMaxWidth()){Text("Instalar atualização")}
         }
         if(current.pendingInstall) {
-            Text("Existe uma instalação pendente. Confirme pelo Android.")
+            Text("Existe uma instalação pendente. Confirme pelo Android. Se o diálogo não abrir após retornar ao aplicativo, cancele e tente novamente.")
             TextButton(enabled = !busy,onClick={action {
                 client.cancelInstallation()
                 message="Instalação cancelada. O download verificado foi preservado."

@@ -48,6 +48,14 @@ import androidx.activity.compose.LocalActivity
 import com.petherson.avc.platform.JobNotifications
 import com.petherson.avc.platform.NativeApi
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.petherson.avc.platform.NativeUpdateConfirmation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.*
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -59,6 +67,11 @@ class MainActivity : ComponentActivity() {
         private set
     internal fun consumeNotificationTarget() { notificationTarget = null }
     private val session:SessionViewModel by viewModels()
+    private val updateWindowFocused = MutableStateFlow(false)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        updateWindowFocused.value = hasFocus
+    }
     override fun onNewIntent(intent:Intent){super.onNewIntent(intent);handleReturn(intent)}
     private fun handleReturn(intent:Intent?){
         if (intent?.action == JobNotifications.ACTION_OPEN_JOB) {
@@ -77,6 +90,12 @@ class MainActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                combine(NativeUpdateConfirmation.pendingSession, updateWindowFocused) { id, focused -> id != null && focused }
+                    .collect { ready -> if (ready) NativeUpdateConfirmation.launchIfReady(this@MainActivity) }
+            }
+        }
         enableEdgeToEdge()
         if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         setContent {

@@ -223,9 +223,9 @@ class NativeUpdateClient(context: Context) {
                         input.copyTo(output,65536)
                         session.fsync(output)
                     } }
-                    val callback = Intent(ctx,NativeUpdateStatusActivity::class.java)
-                        .setAction("com.petherson.avc.UPDATE_STATUS").putExtra("sessionId",id)
-                    val pending = PendingIntent.getActivity(ctx,id,callback,PendingIntent.FLAG_UPDATE_CURRENT or
+                    val callback = Intent(ctx,NativeUpdateStatusReceiver::class.java)
+                        .setAction(NativeUpdateConfirmation.ACTION).putExtra("sessionId",id)
+                    val pending = PendingIntent.getBroadcast(ctx,id,callback,PendingIntent.FLAG_UPDATE_CURRENT or
                         (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0))
                     check(prefs.edit().putInt("pendingSession",id).putString("pendingVersion",m.getString("versionName"))
                         .putLong("pendingCode",m.getLong("versionCode")).commit())

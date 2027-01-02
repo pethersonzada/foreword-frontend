@@ -138,4 +138,57 @@ class NativeUpdateTest {
             assertTrue("Preview must never contact production update service",rejected)
         } finally { prefs.edit().clear().commit() }
     }
+
+    @Test fun installerCallbackWaitsForVisibleActivityAndRejectsForeignTarget() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val prefs = context.getSharedPreferences("avc_updates_v1", Context.MODE_PRIVATE)
+        val id = 8438
+        fun callback(session: Int, target: android.content.Intent) = android.content.Intent(
+            com.petherson.avc.platform.NativeUpdateConfirmation.ACTION
+        ).putExtra("sessionId", session)
+            .putExtra(android.content.pm.PackageInstaller.EXTRA_SESSION_ID, session)
+            .putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION)
+            .putExtra(android.content.Intent.EXTRA_INTENT, target)
+        val receiver = com.petherson.avc.platform.NativeUpdateStatusReceiver()
+        val confirmation = com.petherson.avc.platform.NativeUpdateConfirmation
+        val target = android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+        val resolved = target.resolveActivityInfo(context.packageManager, 0)
+        assertNotNull("System Settings must be available in the emulator", resolved)
+        prefs.edit().putInt("pendingSession", id).commit()
+        try {
+            instrumentation.runOnMainSync {
+                receiver.onReceive(context, callback(id + 1, target))
+                assertNull(confirmation.pendingSession.value)
+                receiver.onReceive(context, callback(id, android.content.Intent(context, MainActivity::class.java)))
+                assertNull(confirmation.pendingSession.value)
+                receiver.onReceive(context, callback(id, target))
+                assertEquals(id, confirmation.pendingSession.value)
+                receiver.onReceive(context, android.content.Intent(confirmation.ACTION).putExtra("sessionId", id)
+                    .putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED))
+                assertNull(confirmation.pendingSession.value)
+            }
+            // In the foreground, the real MainActivity consumes the confirmation without a
+            // background activity launch or minimizing Foreword.
+            prefs.edit().putInt("pendingSession", id).commit()
+            androidx.test.core.app.ActivityScenario.launch(MainActivity::class.java).use {
+                instrumentation.runOnMainSync { receiver.onReceive(context, callback(id, target)) }
+                val deadline = android.os.SystemClock.uptimeMillis() + 10000
+                var topPackage: String? = null
+                while (android.os.SystemClock.uptimeMillis() < deadline) {
+                    topPackage = instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()
+                    if (topPackage == resolved!!.packageName) break
+                    android.os.SystemClock.sleep(100)
+                }
+                assertEquals(resolved!!.packageName, topPackage)
+                assertNull("Confirmation must be consumed once", confirmation.pendingSession.value)
+                instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                receiver.onReceive(context, android.content.Intent(confirmation.ACTION).putExtra("sessionId", id)
+                    .putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED))
+            }
+            prefs.edit().remove("pendingSession").commit()
+        }
+    }
 }

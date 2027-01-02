@@ -9,7 +9,13 @@ _FIELDS=("capture_ms","pose_ms","submit_ms","snapshot_ms","issue_ms","fence_ms",
 _PATTERN=re.compile(r"AVC_DIAGNOSTIC pipeline done=[0-9]{1,4}" +
                     "".join(r" "+field+r"=[0-9]{1,10}" for field in _FIELDS))
 
-def relay_pipeline_metrics(stream):
+_GRAPHICS_FIELDS=("scene_submit_ms","shadow_submit_ms","scene_calls","shadow_calls",
+                  "scene_triangles","shadow_triangles","fence_polls")
+_GRAPHICS=re.compile(r"AVC_DIAGNOSTIC graphics done=[0-9]{1,4}" +
+                     "".join(r" "+field+r"=[0-9]{1,12}" for field in _GRAPHICS_FIELDS))
+_ENVIRONMENT=re.compile(r"AVC_DIAGNOSTIC environment kind=(ci|oracle|optimized|local) cpus=[0-9]{1,4} memory_mib=[0-9]{1,9}")
+
+def relay_pipeline_metrics(stream, include_pipeline=True):
     """Observe complete lines without changing the pinned parser's cursor."""
     start=stream.tell()
     try:
@@ -21,7 +27,7 @@ def relay_pipeline_metrics(stream):
                     line=stream.readline(4096)
                 continue
             text=line.decode("ascii",errors="replace").strip()
-            if _PATTERN.fullmatch(text):
+            if (include_pipeline and _PATTERN.fullmatch(text)) or _GRAPHICS.fullmatch(text) or _ENVIRONMENT.fullmatch(text):
                 logging.getLogger("avc.render").warning("%s",text)
     finally:
         stream.seek(start)
@@ -29,7 +35,7 @@ def relay_pipeline_metrics(stream):
 class DiagnosticRenderer(atelier_renderer.AtelierRenderer):
     @staticmethod
     def _metrics(stream,phase=None,audio_errors=None):
-        # Remove bridge automatically when the pinned backend supports diagnostics.
-        if not hasattr(atelier_renderer,"PIPELINE_DIAGNOSTIC"):
-            relay_pipeline_metrics(stream)
+        # Existing pipeline metrics may already be relayed by the backend.
+        # Pass metrics and execution environment have their own strict schema.
+        relay_pipeline_metrics(stream, not hasattr(atelier_renderer,"PIPELINE_DIAGNOSTIC"))
         return atelier_renderer.AtelierRenderer._metrics(stream,phase,audio_errors)

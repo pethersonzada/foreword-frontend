@@ -84,8 +84,29 @@ try{
     const fixedRepeat=await fixedExport.captureBatch(fixedRequests,{type:'image/jpeg',method:'pbo'});
     const fixedExact=fixedPixels.items.every((x,i)=>x.image===fixedRepeat.items[i].image);
     fixedExport.dispose();
-    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized,jpegValid,rejectedFormat,pboExact,detachedExact,seekExact,singlePboExact,singleJpegExact,singleDetachedExact,singleSeekExact,singleAntialiasDisabled,movingPcf,fixedMsaaPcf,fixedBasic,fixedExact};
+    // A real mixed storyboard: two fixed sets, a moving-camera cut, and
+    // backwards seeks. Compare against full rendering with identical quality.
+    const {lightTo,lightAt,...fixedShot}=fixed.shots[0];
+    const staticShot={...fixedShot,seconds:1.5,props:[],focus:fixedShot.cast[0].id,
+      cast:fixedShot.cast.map(({target,...track})=>track)};
+    const mixed={...plan,shots:[staticShot,{...staticShot,stage:'press',cut:'medium'},
+      {...staticShot,motion:'dolly',cameraPush:.15}]};
+    const cacheOptions={...freshOptions,antialias:false,headlessCapture:true,immediateExport:true};
+    const cacheRequests=[0,1,10,45,46,90,91,0].map((frame,i)=>({frame,mouth:(i%3)/2}));
+    await window.Atelier.create(mixed,{...cacheOptions,staticSetCache:false});
+    const fullEngine=window.atelier;
+    const fullFrames=(await fullEngine.captureBatch(cacheRequests,{type:'image/jpeg',method:'pbo'})).items;
+    fullEngine.dispose();
+    await window.Atelier.create(mixed,cacheOptions);
+    const cacheEngine=window.atelier;
+    const cacheFrames=(await cacheEngine.captureBatch(cacheRequests,{type:'image/jpeg',method:'pbo'})).items;
+    const cachedExact=cacheFrames.every((item,i)=>item.image===fullFrames[i].image);
+    const cachedFewerCalls=cacheEngine.identification.staticSetCache&&
+      cacheFrames[1].calls<fullFrames[1].calls&&cacheFrames[4].calls<fullFrames[4].calls;
+    const movingFullDraw=cacheFrames[6].calls===fullFrames[6].calls;
+    cacheEngine.dispose();
+    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized,jpegValid,rejectedFormat,pboExact,detachedExact,seekExact,singlePboExact,singleJpegExact,singleDetachedExact,singleSeekExact,singleAntialiasDisabled,movingPcf,fixedMsaaPcf,fixedBasic,fixedExact,cachedExact,cachedFewerCalls,movingFullDraw};
   },plan);
-  assert.deepEqual(result,{count:12,identical:true,oversized:true,jpegValid:true,rejectedFormat:true,pboExact:true,detachedExact:true,seekExact:true,singlePboExact:true,singleJpegExact:true,singleDetachedExact:true,singleSeekExact:true,singleAntialiasDisabled:true,movingPcf:true,fixedMsaaPcf:true,fixedBasic:true,fixedExact:true});
+  assert.deepEqual(result,{count:12,identical:true,oversized:true,jpegValid:true,rejectedFormat:true,pboExact:true,detachedExact:true,seekExact:true,singlePboExact:true,singleJpegExact:true,singleDetachedExact:true,singleSeekExact:true,singleAntialiasDisabled:true,movingPcf:true,fixedMsaaPcf:true,fixedBasic:true,fixedExact:true,cachedExact:true,cachedFewerCalls:true,movingFullDraw:true});
   console.log('PASS: 12 complete 720p WebP frames, byte-identical and ordered; oversized batch refused.');
 }finally{await browser?.close();await server.close();}

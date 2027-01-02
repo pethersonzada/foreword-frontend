@@ -1,0 +1,48 @@
+# Modelo de homologação, não instalar nem ativar automaticamente.
+[Unit]
+Description=Foreword render worker isolado (Oracle, homologação)
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=foreword-render
+Group=foreword-render
+WorkingDirectory=/opt/foreword-render/frontend
+StateDirectory=foreword-render
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/foreword-render
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/foreword-render/browsers
+ExecStartPre=/usr/bin/python3 /opt/foreword-render/frontend/infra/worker/preflight.py
+ExecStart=/opt/foreword-render/backend/.venv/bin/python /opt/foreword-render/frontend/infra/worker/run.py --backend /opt/foreword-render/backend --checkout /opt/foreword-render/frontend --root /var/lib/foreword-render --assets /opt/foreword-render/assets --python /opt/foreword-render/voice-env/bin/python --node /opt/foreword-render/frontend/infra/worker/node-oracle
+Restart=on-failure
+RestartSec=30
+KillMode=control-group
+TimeoutStopSec=20
+MemoryAccounting=yes
+MemoryHigh=256M
+MemoryMax=320M
+MemorySwapMax=0
+CPUAccounting=yes
+CPUQuota=50%
+Nice=10
+IOWeight=20
+TasksMax=128
+OOMScoreAdjust=500
+OOMPolicy=kill
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+InaccessiblePaths=-/etc/ai-video-creator.env -/opt/ai-video-creator
+ReadWritePaths=/var/lib/foreword-render

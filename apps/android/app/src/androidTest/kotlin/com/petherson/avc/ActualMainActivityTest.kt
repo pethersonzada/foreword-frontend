@@ -54,15 +54,12 @@ class ActualMainActivityTest {
             configure.performScrollTo().performClick()
             waitText("openai/gpt-oss-20b")
             fill("Chave de API","fixture-key-not-real")
-            compose.onNodeWithTag("provider-model-groq-openai/gpt-oss-20b").performScrollTo().assertIsOff().performClick().assertIsOn()
-            compose.onNodeWithTag("provider-enabled-groq").performScrollTo().assertIsOff().performClick().assertIsOn()
-            compose.onNodeWithTag("provider-free-attested-groq").performScrollTo().assertIsOff().performClick().assertIsOn()
-            compose.onNodeWithTag("provider-save-groq").assertIsEnabled().performScrollTo().performClick()
             try {
+                selectGroqConfiguration(compose,scenario)
                 compose.waitUntil(timeoutMillis=30000){
                     compose.onAllNodes(hasText("Configurado e ativado")).fetchSemanticsNodes().isNotEmpty()
                 }
-            } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+            } catch (failure: Throwable) {
                 capture("provider-failure")
                 // Only record nonsecret provider state and visible UI labels, never the API key.
                 val state=runCatching { runBlocking {
@@ -77,6 +74,7 @@ class ActualMainActivityTest {
             }
             val provider=runBlocking{verification.api.providers().providers.first{it.id=="groq"}}
             assertTrue(provider.enabled && provider.free_attested)
+            assertTrue("Groq model was not persisted", "openai/gpt-oss-20b" in provider.models)
             capture("provider")
             compose.onNodeWithText("Criar").performClick()
             compose.onNodeWithContentDescription("Ideia do vídeo").performTextInput("O sinal no farol")

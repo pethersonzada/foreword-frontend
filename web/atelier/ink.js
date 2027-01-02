@@ -36,8 +36,9 @@ function tooth(ctx,form,width,height,seed=47,count=2700){
 function art(w,h,paint){return canvasArt(w,h,ctx=>{ctx.translate(w/2,h/2);paint(ctx);});}
 function card(map,w,h,z,lit){
   const type=lit?T.MeshLambertMaterial:T.MeshBasicMaterial;
+  // A flat card has only one visible face; avoid Three’s separate back/front draws.
   const mesh=new T.Mesh(new T.PlaneGeometry(w,h),new type({map,transparent:true,depthWrite:false,
-    side:T.DoubleSide,alphaTest:.02,toneMapped:false}));
+    side:T.DoubleSide,forceSinglePass:true,alphaTest:.02,toneMapped:false}));
   if(lit){
     mesh.material.emissive.set('#efe0d6');
     mesh.material.emissiveMap=map;
@@ -163,32 +164,35 @@ export function makeInkActor(p,architecture){
   };
   root.add(torso);torso.add(head);
   torso.position.y=1.14;head.position.set(.015,.60,0);
+  const costumeMap=costume(p),tailMap=tail(p);
   if(hybrid){
     // A painted rear layer has separate thickness, light response and occlusion.
-    piece(costume(p),.85,1.03,-.044,.014,-.082,torso).material.color.set('#817797');
-    piece(tail(p),.39,.51,-.27,-.025,-.088,head);
+    piece(costumeMap,.85,1.03,-.044,.014,-.082,torso).material.color.set('#817797');
+    piece(tailMap,.39,.51,-.27,-.025,-.088,head);
   }
-  piece(costume(p),.85,1.03,0,0,.02,torso);
+  piece(costumeMap,.85,1.03,0,0,.02,torso);
   piece(face(p),.76,.78,0,0,.05,head);
   piece(hair(p),.83,.83,-.013,.014,.118,head);
-  const loose=piece(tail(p),.34,.48,-.269,-.035,.123,head);
+  const loose=piece(tailMap,.34,.48,-.269,-.035,.123,head);
+  const eyeMap=feature('eye',p),irisMap=feature('iris',p),browMap=feature('brow',p);
   const eyes=[-.08,.093].map((x,idx)=>{
     const g=new T.Group();head.add(g);g.position.set(x+.046,.024,.129+(idx?.002:0));
-    const eye=piece(feature('eye',p),.143,.103,0,0,.001,g,false);eye.renderOrder=55;
-    const iris=piece(feature('iris',p),.098,.075,.003,0,.008,g,false);iris.renderOrder=56;
-    const brow=piece(feature('brow',p),.16,.112,x+.047,.101,.151,head,false);
+    const eye=piece(eyeMap,.143,.103,0,0,.001,g,false);eye.renderOrder=55;
+    const iris=piece(irisMap,.098,.075,.003,0,.008,g,false);iris.renderOrder=56;
+    const brow=piece(browMap,.16,.112,x+.047,.101,.151,head,false);
     return {g,iris,brow};
   });
   const mouth=piece(feature('mouth',p),.12,.115,.092,-.109,.153,head,false);
   const lips=piece(feature('lips',p),.12,.115,.092,-.107,.154,head,false);
   const legMap=limb(p,'leg'),armMap=limb(p,'arm'),openMap=hand(p,false),closedMap=hand(p,true);
+  const shoeMap=art(160,94,ctx=>{
+      shape(ctx,'M-56 -29 L9 -31 Q6 -7 62 3 Q78 11 65 31 L-57 33 Q-67 22 -56 -29Z','#343146');
+      shape(ctx,'M-58 23 L68 23 L64 35 L-57 36Z','#c78563');
+    });
   const legs=[-1,1].map(side=>{
     const upper=piece(legMap,.24,.45,0,0,-.040+side*.022);
     const lower=piece(legMap,.22,.43,0,0,-.040+side*.022);
-    const shoe=piece(art(160,94,ctx=>{
-      shape(ctx,'M-56 -29 L9 -31 Q6 -7 62 3 Q78 11 65 31 L-57 33 Q-67 22 -56 -29Z','#343146');
-      shape(ctx,'M-58 23 L68 23 L64 35 L-57 36Z','#c78563');
-    }),.28,.15,0,.07,-.04+side*.022);
+    const shoe=piece(shoeMap,.28,.15,0,.07,-.04+side*.022);
     return {upper,lower,shoe,side};
   });
   const arms=[-1,1].map(side=>{

@@ -22,10 +22,17 @@ export async function createAtelier(plan=sample,options={}){
     const {WebGPURenderer}=await import('three/webgpu');
     renderer=new WebGPURenderer({antialias:!economy,alpha:false});
     await renderer.init();
-  }else renderer=new T.WebGLRenderer({antialias:!economy,preserveDrawingBuffer:true,alpha:false});
+  }else renderer=new T.WebGLRenderer({antialias:!economy&&options.antialias!==false,preserveDrawingBuffer:!options.immediateExport,alpha:false});
   renderer.setSize(width,height,false);renderer.setPixelRatio(1);
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.NoToneMapping;
-  renderer.shadowMap.enabled=!economy;renderer.shadowMap.type=T.PCFShadowMap;
+  renderer.shadowMap.enabled=!economy;
+  // A fixed camera cannot turn hard shadow edges into temporal shimmer.
+  // Keep PCF for moving cameras and interactive/GPU rendering.
+  const isFixedShot=shot=>shot.motion==='locked'&&!shot.cameraPush&&
+    shot.cast.every(track=>!track.to||track.to.every((n,i)=>n===track.at[i]))&&
+    shot.props.every(prop=>prop.state!=='slide');
+  const fixedCamera=author.shots.every(isFixedShot);
+  renderer.shadowMap.type=backend==='webgl'&&architecture==='hybrid'&&options.immediateExport&&options.headlessCapture&&options.antialias===false&&fixedCamera?T.BasicShadowMap:T.PCFShadowMap;
   // Cards have their own moving contact shadow. Cache the architecture shadow map per cut.
   if(backend==='webgl'&&architecture!=='volume')renderer.shadowMap.autoUpdate=false;
   const scene=new T.Scene();
@@ -66,11 +73,101 @@ export async function createAtelier(plan=sample,options={}){
   }else{
     const glInfo=context.getExtension('WEBGL_debug_renderer_info');
     identification={backend:'webgl2',vendor:glInfo?context.getParameter(glInfo.UNMASKED_VENDOR_WEBGL):null,
-      renderer:glInfo?context.getParameter(glInfo.UNMASKED_RENDERER_WEBGL):null,maxTexture:renderer.capabilities.maxTextureSize};
+      renderer:glInfo?context.getParameter(glInfo.UNMASKED_RENDERER_WEBGL):null,antialias:context.getContextAttributes().antialias,shadowFilter:renderer.shadowMap.type===T.BasicShadowMap?'basic':'pcf',maxTexture:renderer.capabilities.maxTextureSize};
   }
   const measurement=context?.getExtension?.('EXT_disjoint_timer_query_webgl2');
+  // Submission-only pass metrics: no blocking query or readback. Three resets
+  // renderer.info after shadows by default, so capture their counts separately.
+  let shadowSubmitMs=0,shadowCalls=0,shadowTriangles=0;
+  if(backend==='webgl'){
+    const drawShadow=renderer.shadowMap.render;
+    renderer.shadowMap.render=function(...args){
+      const start=performance.now(),stats=renderer.info.render;
+      const calls=stats.calls,triangles=stats.triangles;
+      drawShadow.apply(this,args);
+      shadowSubmitMs+=performance.now()-start;
+      shadowCalls+=stats.calls-calls;shadowTriangles+=stats.triangles-triangles;
+    };
+  }
   let gpuPending=null, gpuMs=null;
   const digest={lastShot:-1};
+  // Cache only a genuinely fixed, opaque set in the single-sample detached
+  // WebGL export. Preserve its original sRGB color AND depth; animated cards
+  // still render against that depth with their normal blending and lighting.
+  const cacheEligible=options.staticSetCache!==false&&backend==='webgl'&&architecture==='hybrid'&&
+    options.immediateExport&&options.headlessCapture&&options.antialias===false;
+  const cacheableShots=author.shots.map(shot=>isFixedShot(shot)&&!shot.props.length&&!shot.lightTo);
+  let cachedSet=null,cacheDisabled=false,cachedShot=-1;
+  identification.staticSetCache=cacheEligible;
+  function disposeSet(){
+    if(!cachedSet)return;
+    context.deleteFramebuffer(cachedSet.fbo);
+    context.deleteRenderbuffer(cachedSet.color);
+    context.deleteRenderbuffer(cachedSet.depth);
+    cachedSet=null;cachedShot=-1;
+  }
+  function blitSet(save){
+    const gl=context;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,save?null:cachedSet.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,save?cachedSet.fbo:null);
+    gl.blitFramebuffer(0,0,width,height,0,0,width,height,gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  }
+  function initializeSet(){
+    const gl=context;
+    if(gl.getParameter(gl.SAMPLES)!==0||gl.getParameter(gl.DEPTH_BITS)!==24||gl.getParameter(gl.STENCIL_BITS)!==0)return false;
+    const fbo=gl.createFramebuffer(),color=gl.createRenderbuffer(),depth=gl.createRenderbuffer();
+    cachedSet={fbo,color,depth};
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+    gl.bindRenderbuffer(gl.RENDERBUFFER,color);
+    gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA8,width,height);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,color);
+    gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
+    // ANGLE exposes 24 depth bits even when the default buffer is packed.
+    gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH24_STENCIL8,width,height);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_STENCIL_ATTACHMENT,gl.RENDERBUFFER,depth);
+    const complete=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;
+    gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    if(!complete||gl.getError()!==gl.NO_ERROR){disposeSet();return false;}
+    return true;
+  }
+  function renderScene(shot,index){
+    const stats=()=>({calls:renderer.info.render.calls,triangles:renderer.info.render.triangles});
+    const stage=stages.get(shot.stage);
+    if(!cacheEligible||cacheDisabled||!cacheableShots[index]){
+      cachedShot=-1;renderer.render(scene,camera);return stats();
+    }
+    // The fixed-camera predicate excludes moving actors/props as camera
+    // targets. With no props or lighting transition, the set is invariant
+    // inside this cut; animated character cards never cast map shadows.
+    if(!cachedSet&&!initializeSet()){
+      cacheDisabled=true;identification.staticSetCache=false;renderer.render(scene,camera);return stats();
+    }
+    let calls=0,triangles=0;
+    if(cachedShot!==index){
+      const visibility=[...cast.values()].map(actor=>[actor,actor.root.visible,actor.shadow.visible]);
+      for(const [actor] of visibility)actor.root.visible=actor.shadow.visible=false;
+      try{renderer.render(scene,camera);({calls,triangles}=stats());}
+      finally{for(const [actor,root,shadow] of visibility){actor.root.visible=root;actor.shadow.visible=shadow;}}
+      blitSet(true);
+      // Some WebGL implementations expose incompatible default depth formats.
+      // Verify both directions once per rebuild and fall back to full draws.
+      const saved=context.getError()===context.NO_ERROR;
+      if(saved)blitSet(false);
+      if(!saved||context.getError()!==context.NO_ERROR){
+        disposeSet();cacheDisabled=true;identification.staticSetCache=false;
+        renderer.render(scene,camera);const retry=stats();
+        return {calls:calls+retry.calls,triangles:triangles+retry.triangles};
+      }
+      cachedShot=index;
+    }else blitSet(false);
+    const background=scene.background,autoClear=renderer.autoClear;
+    stage.visible=false;scene.background=null;renderer.autoClear=false;
+    try{renderer.render(scene,camera);const dynamic=stats();
+      return {calls:calls+dynamic.calls,triangles:triangles+dynamic.triangles};
+    }finally{stage.visible=true;scene.background=background;renderer.autoClear=autoClear;}
+  }
   function render(frame,{capture=true,mouth=0,measureGpu=false,type='image/webp',quality=.92}={}){
     const length=author.frames;
     if(!Number.isInteger(frame)||frame<0||frame>=length)throw Error('Quadro fora do storyboard');
@@ -121,7 +218,9 @@ export async function createAtelier(plan=sample,options={}){
       }
       positions.set(id,object.position.toArray());
     }
-    if(!positions.has('lantern'))practical.intensity=0;
+    // Exclude the inactive point light from Lambert shader variants.
+    practical.visible=positions.has('lantern');
+    if(!practical.visible)practical.intensity=0;
     for(const track of shot.cast)positions.set(track.id,locate(track,u));
     const focal=positions.get(shot.focus);
     const person=cast.has(shot.focus);
@@ -162,13 +261,14 @@ export async function createAtelier(plan=sample,options={}){
         context.beginQuery(measurement.TIME_ELAPSED_EXT,gpuPending);
       }else measureGpu=false;
     }
-    renderer.render(scene,camera);
+    shadowSubmitMs=shadowCalls=shadowTriangles=0;
+    const sceneStats=renderScene(shot,index);
     if(measurement&&measureGpu)context.endQuery(measurement.TIME_ELAPSED_EXT);
     const submitted=performance.now();
     const image=capture?canvas.toDataURL(type,quality):null;
     const captured=performance.now();
     return {image,contact,poseMs:posed-t,submitMs:submitted-posed,readbackMs:captured-submitted,
-      rasterGpuMs:gpuMs,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
+      rasterGpuMs:gpuMs,shadowSubmitMs,sceneSubmitMs:Math.max(0,submitted-posed-shadowSubmitMs),shadowCalls,shadowTriangles,calls:sceneStats.calls,triangles:sceneStats.triangles};
   }
   // Snapshot each rendered frame before drawing the next one, while Chromium
   // encodes earlier snapshots asynchronously. Keep the queue strictly bounded.
@@ -189,13 +289,24 @@ export async function createAtelier(plan=sample,options={}){
           const slot=reader.issue();
           slots.push({slot,data,issueMs:performance.now()-issuing});
         }
-        const items=[];
+        reader.flush();
+        // Queue encoding after each readback; do not serialize GPU waiting
+        // behind the JPEG callback. Canvas.toBlob snapshots at invocation.
         for(const {slot,data,issueMs} of slots){
-          const result=await reader.collect(slot,type,quality);
-          items.push({...data,...result,issueMs,readbackMs:issueMs+result.fenceWaitMs+result.pixelCopyMs+result.snapshotMs+result.blobCallbackMs});
+          const {encoded}=await reader.snapshot(slot,type,quality);
+          pending.push(encoded.then(result=>({result,data,issueMs})));
         }
+        const items=(await Promise.all(pending)).map(({result,data,issueMs})=>{
+          if(result.error)throw result.error;
+          const value=result.value;
+          return {...data,...value,issueMs,readbackMs:issueMs+value.fenceWaitMs+value.pixelCopyMs+value.snapshotMs+value.blobCallbackMs};
+        });
         return {items,elapsedMs:performance.now()-started};
-      }finally{reader.dispose();}
+      }catch(error){
+        reader.dispose();pixelReader=undefined;
+        await Promise.allSettled(pending);
+        throw error;
+      }
     }
     try{
       for(const {frame,mouth} of requests){
@@ -219,7 +330,7 @@ export async function createAtelier(plan=sample,options={}){
     const items=await Promise.all(pending);
     return {items,elapsedMs:performance.now()-started};
   }
-  const dispose=()=>{pixelReader?.dispose();renderer.dispose();};
+  const dispose=()=>{pixelReader?.dispose();disposeSet();renderer.dispose();};
   render(0,{capture:false});
   return {length:author.frames,identification,render,captureBatch,author,canvas,dispose};
 }

@@ -1,0 +1,4 @@
+#!/bin/sh
+# The trusted backend only allowlists PATH/HOME/locale, not arbitrary env.
+export ATELIER_EXECUTION_ENV=oracle
+exec /usr/bin/node "$@"

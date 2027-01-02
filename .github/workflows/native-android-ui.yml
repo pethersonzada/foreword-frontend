@@ -213,6 +213,23 @@ jobs:
             ffprobe -v error -show_streams -show_format -of json native-evidence/live-production.mp4 > native-evidence/live-media.json
             ffmpeg -v error -i native-evidence/live-production.mp4 -f null -
           fi
+          # Accessibility does not depend on the render SLO or a generated MP4.
+          # Keep both gates mandatory, but preserve both verdicts if either fails.
+          accessibility_status=0
+          adb shell settings put system font_scale 1.3 || accessibility_status=1
+          for theme in light dark; do
+            if [ "$theme" = light ]; then adb shell cmd uimode night no || accessibility_status=1; else adb shell cmd uimode night yes || accessibility_status=1; fi
+            if ! timeout 120 adb shell am instrument -w -r -e class com.petherson.avc.AccessibilitySmokeTest com.petherson.avc.nativepreview.test/androidx.test.runner.AndroidJUnitRunner | tee "native-evidence/accessibility-$theme.log"; then accessibility_status=1; fi
+            grep -F "OK (1 test)" "native-evidence/accessibility-$theme.log" || accessibility_status=1
+            if grep -E "FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=" "native-evidence/accessibility-$theme.log"; then accessibility_status=1; fi
+            for suffix in png txt; do
+              adb exec-out run-as com.petherson.avc.nativepreview cat "files/accessibility-$theme.$suffix" > "native-evidence/accessibility-$theme.$suffix" || accessibility_status=1
+              test -s "native-evidence/accessibility-$theme.$suffix" || accessibility_status=1
+            done
+          done
+          adb shell settings put system font_scale 1.0 || accessibility_status=1
+          adb shell cmd uimode night no || accessibility_status=1
+          printf '%s\n' "$accessibility_status" > native-evidence/accessibility-exit-status.txt
           test "$status" = 0
           grep -F "OK (1 test)" native-evidence/live-instrumentation.txt
           grep -Fx 'physical_review=PASS' native-evidence/editor-checks.txt
@@ -223,6 +240,7 @@ jobs:
           test -s native-evidence/live-exported.mp4
           cmp native-evidence/live-production.mp4 native-evidence/live-exported.mp4
           grep -Fx 'export_digest_matches_server=PASS' native-evidence/live-export.txt
+          test "$accessibility_status" = 0
           # The UI fixture is the actual MP4 generated, downloaded and exported in this run.
           # LiveBackendTest already checked its authenticated server digest; do not reuse expired artifacts.
           sha256sum native-evidence/live-production.mp4 > native-evidence/atelier-fixture.sha256
@@ -247,14 +265,6 @@ jobs:
           grep -F "OK (1 test)" native-evidence/instrumentation-dark.txt
           ! grep -E "FAILURES!!!|INSTRUMENTATION_FAILED|shortMsg=" native-evidence/instrumentation-dark.txt
           capture_theme dark
-          adb shell settings put system font_scale 1.3
-          for theme in light dark; do
-            if [ "$theme" = light ]; then adb shell cmd uimode night no; else adb shell cmd uimode night yes; fi
-            timeout 120 adb shell am instrument -w -r -e class com.petherson.avc.AccessibilitySmokeTest com.petherson.avc.nativepreview.test/androidx.test.runner.AndroidJUnitRunner | tee "native-evidence/accessibility-$theme.log"
-            grep -F "OK (1 test)" "native-evidence/accessibility-$theme.log"
-            for suffix in png txt; do adb exec-out run-as com.petherson.avc.nativepreview cat "files/accessibility-$theme.$suffix" > "native-evidence/accessibility-$theme.$suffix"; done
-          done
-          adb shell settings put system font_scale 1.0
           adb shell cmd uimode night no
           timeout 120 adb shell am instrument -w -r -e class com.petherson.avc.PendingJournalSecurityTest com.petherson.avc.nativepreview.test/androidx.test.runner.AndroidJUnitRunner | tee native-evidence/journal-security.txt
           grep -F 'OK (3 tests)' native-evidence/journal-security.txt

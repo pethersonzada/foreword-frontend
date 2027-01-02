@@ -69,9 +69,23 @@ try{
     const singleSeek=await singleExport.captureBatch([requests[2],requests[0]],{method:'pbo'});
     const singleSeekExact=singleSeek.items[0].image===freshSingle[2]&&singleSeek.items[1].image===freshSingle[0];
     const singleAntialiasDisabled=singleExport.identification.antialias===false;
+    const movingPcf=singleExport.identification.shadowFilter==='pcf';
     singleExport.dispose();
-    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized,jpegValid,rejectedFormat,pboExact,detachedExact,seekExact,singlePboExact,singleJpegExact,singleDetachedExact,singleSeekExact,singleAntialiasDisabled};
+    const shot=plan.shots[0];
+    const fixed={...plan,shots:[{...shot,motion:'locked',cameraPush:0,
+      cast:shot.cast.map(({to,...track})=>track),props:shot.props.map(prop=>({...prop,state:prop.state==='slide'?'still':prop.state}))}]};
+    await window.Atelier.create(fixed,{...freshOptions,headlessCapture:true,immediateExport:true});
+    const fixedMsaa=window.atelier, fixedMsaaPcf=fixedMsaa.identification.shadowFilter==='pcf';
+    fixedMsaa.dispose();
+    await window.Atelier.create(fixed,{...freshOptions,antialias:false,headlessCapture:true,immediateExport:true});
+    const fixedExport=window.atelier, fixedBasic=fixedExport.identification.shadowFilter==='basic';
+    const fixedRequests=[{frame:0,mouth:0},{frame:1,mouth:.5}];
+    const fixedPixels=await fixedExport.captureBatch(fixedRequests,{type:'image/jpeg',method:'pbo'});
+    const fixedRepeat=await fixedExport.captureBatch(fixedRequests,{type:'image/jpeg',method:'pbo'});
+    const fixedExact=fixedPixels.items.every((x,i)=>x.image===fixedRepeat.items[i].image);
+    fixedExport.dispose();
+    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized,jpegValid,rejectedFormat,pboExact,detachedExact,seekExact,singlePboExact,singleJpegExact,singleDetachedExact,singleSeekExact,singleAntialiasDisabled,movingPcf,fixedMsaaPcf,fixedBasic,fixedExact};
   },plan);
-  assert.deepEqual(result,{count:12,identical:true,oversized:true,jpegValid:true,rejectedFormat:true,pboExact:true,detachedExact:true,seekExact:true,singlePboExact:true,singleJpegExact:true,singleDetachedExact:true,singleSeekExact:true,singleAntialiasDisabled:true});
+  assert.deepEqual(result,{count:12,identical:true,oversized:true,jpegValid:true,rejectedFormat:true,pboExact:true,detachedExact:true,seekExact:true,singlePboExact:true,singleJpegExact:true,singleDetachedExact:true,singleSeekExact:true,singleAntialiasDisabled:true,movingPcf:true,fixedMsaaPcf:true,fixedBasic:true,fixedExact:true});
   console.log('PASS: 12 complete 720p WebP frames, byte-identical and ordered; oversized batch refused.');
 }finally{await browser?.close();await server.close();}

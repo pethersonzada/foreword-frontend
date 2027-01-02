@@ -25,7 +25,13 @@ export async function createAtelier(plan=sample,options={}){
   }else renderer=new T.WebGLRenderer({antialias:!economy&&options.antialias!==false,preserveDrawingBuffer:!options.immediateExport,alpha:false});
   renderer.setSize(width,height,false);renderer.setPixelRatio(1);
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.NoToneMapping;
-  renderer.shadowMap.enabled=!economy;renderer.shadowMap.type=T.PCFShadowMap;
+  renderer.shadowMap.enabled=!economy;
+  // A fixed camera cannot turn hard shadow edges into temporal shimmer.
+  // Keep PCF for moving cameras and interactive/GPU rendering.
+  const fixedCamera=author.shots.every(shot=>shot.motion==='locked'&&!shot.cameraPush&&
+    shot.cast.every(track=>!track.to||track.to.every((n,i)=>n===track.at[i]))&&
+    shot.props.every(prop=>prop.state!=='slide'));
+  renderer.shadowMap.type=backend==='webgl'&&architecture==='hybrid'&&options.immediateExport&&options.headlessCapture&&options.antialias===false&&fixedCamera?T.BasicShadowMap:T.PCFShadowMap;
   // Cards have their own moving contact shadow. Cache the architecture shadow map per cut.
   if(backend==='webgl'&&architecture!=='volume')renderer.shadowMap.autoUpdate=false;
   const scene=new T.Scene();
@@ -66,7 +72,7 @@ export async function createAtelier(plan=sample,options={}){
   }else{
     const glInfo=context.getExtension('WEBGL_debug_renderer_info');
     identification={backend:'webgl2',vendor:glInfo?context.getParameter(glInfo.UNMASKED_VENDOR_WEBGL):null,
-      renderer:glInfo?context.getParameter(glInfo.UNMASKED_RENDERER_WEBGL):null,antialias:context.getContextAttributes().antialias,maxTexture:renderer.capabilities.maxTextureSize};
+      renderer:glInfo?context.getParameter(glInfo.UNMASKED_RENDERER_WEBGL):null,antialias:context.getContextAttributes().antialias,shadowFilter:renderer.shadowMap.type===T.BasicShadowMap?'basic':'pcf',maxTexture:renderer.capabilities.maxTextureSize};
   }
   const measurement=context?.getExtension?.('EXT_disjoint_timer_query_webgl2');
   // Submission-only pass metrics: no blocking query or readback. Three resets

@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import {spawn,execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
@@ -8,6 +9,9 @@ import {chromium} from 'playwright';
 import {compilePlan} from './plan.js';
 import {orderedCaptureBatches} from './capture-pipeline.mjs';
 
+const requestedEnvironment=process.env.ATELIER_EXECUTION_ENV;
+const executionEnvironment=process.env.GITHUB_ACTIONS==='true'?'ci':
+  ['ci','oracle','optimized'].includes(requestedEnvironment)?requestedEnvironment:'local';
 const local=process.env.ATELIER_OUTPUT??'../atelier-artifacts';
 const modes=process.env.ATELIER_MODE?.split(',')??['cutout','volume','hybrid'];
 const width=Number(process.env.ATELIER_WIDTH??432);
@@ -41,7 +45,8 @@ try{
     page.on('pageerror',error=>errors.push(error.message));
     await page.goto('http://127.0.0.1:'+port+'/atelier/index.html');
     await page.waitForFunction(()=>Boolean(window.Atelier));
-    const options={architecture,width,height,headlessCapture:process.env.ATELIER_HEADLESS_CAPTURE==='1',economy:process.env.ATELIER_ECONOMY==='1',backend:process.env.ATELIER_BACKEND??'webgl'};
+    const immediateExport=!measureGpu&&captureMethod==='pbo';
+    const options={architecture,width,height,headlessCapture:process.env.ATELIER_HEADLESS_CAPTURE===undefined?immediateExport:process.env.ATELIER_HEADLESS_CAPTURE==='1',economy:process.env.ATELIER_ECONOMY==='1',backend:process.env.ATELIER_BACKEND??'webgl',immediateExport};
     const launch=await page.evaluate(([project,options])=>window.Atelier.create(project,options),[source,options]);
     assert.equal(launch.length,plan.frames);
     if(process.env.ATELIER_GPU==='1'){
@@ -49,6 +54,7 @@ try{
       assert.match(text,/nvidia|tesla/i);
       assert.doesNotMatch(text,/swiftshader|llvmpipe|lavapipe|software|fallback/i);
     }
+    console.log(`AVC_DIAGNOSTIC environment kind=${executionEnvironment} cpus=${os.availableParallelism()} memory_mib=${Math.round(os.totalmem()/1048576)}`);
     const vid=path.join(local,name+'-'+architecture);
     const timelineFile=path.join(path.dirname(project),name+'.voice.json');
     const speech=await fs.readFile(timelineFile,'utf8').then(JSON.parse).catch(()=>[]);
@@ -141,6 +147,7 @@ try{
             const now=performance.now();
             console.log(`AVC_RENDER frames_progress done=${metrics.length} total=${frames.length} elapsed_ms=${Math.round(now-begun)} drain_ms=${Math.round(encoderDrainMs)}`);
             console.log(`AVC_DIAGNOSTIC pipeline done=${metrics.length} capture_ms=${Math.round(captureBatchMs)} pose_ms=${Math.round(sum('poseMs'))} submit_ms=${Math.round(sum('submitMs'))} snapshot_ms=${Math.round(sum('snapshotMs'))} issue_ms=${Math.round(sum('issueMs'))} fence_ms=${Math.round(sum('fenceWaitMs'))} pixel_copy_ms=${Math.round(sum('pixelCopyMs'))} callback_ms=${Math.round(sum('blobCallbackMs'))} serialize_ms=${Math.round(sum('serializeMs'))} ipc_ms=${Math.round(transferMs)} copy_ms=${Math.round(nodeCopyMs)} wait_ms=${Math.round(producerWaitMs)} drain_ms=${Math.round(encoderDrainMs)} encoder_frames=${encoderFrame} encoder_media_us=${encoderMediaUs} delta_ms=${Math.round(now-lastProgress)}`);
+            console.log(`AVC_DIAGNOSTIC graphics done=${metrics.length} scene_submit_ms=${Math.round(sum('sceneSubmitMs'))} shadow_submit_ms=${Math.round(sum('shadowSubmitMs'))} scene_calls=${sum('calls')} shadow_calls=${sum('shadowCalls')} scene_triangles=${sum('triangles')} shadow_triangles=${sum('shadowTriangles')} fence_polls=${sum('fencePolls')}`);
             lastProgress=now;
           }
         }
@@ -180,7 +187,7 @@ try{
       execFileSync('ffmpeg',['-v','error','-xerror','-i',vid+'.mp4','-f','null','-']);
       await fs.writeFile(vid+'-ffprobe.json',JSON.stringify({muxMs,info},null,2));
     }
-    const report={architecture,width,height,frames:metrics.length,captureCodec,captureMethod,captureBatchMs,identification:launch.identification,elapsedMs,transferMs,
+    const report={architecture,width,height,executionEnvironment,cpus:os.availableParallelism(),memoryMiB:Math.round(os.totalmem()/1048576),sceneSubmitTotalMs:sum('sceneSubmitMs'),shadowSubmitTotalMs:sum('shadowSubmitMs'),sceneCalls:sum('calls'),shadowCalls:sum('shadowCalls'),sceneTriangles:sum('triangles'),shadowTriangles:sum('shadowTriangles'),fencePolls:sum('fencePolls'),frames:metrics.length,captureCodec,captureMethod,captureBatchMs,identification:launch.identification,elapsedMs,transferMs,
       encoderDrainMs,encoderFlushMs,encoderWallMs,encoderFrame,encoderMediaUs,nodeCopyMs,producerWaitMs,evidenceWriteMs,poseTotalMs:sum('poseMs'),submitTotalMs:sum('submitMs'),snapshotTotalMs:sum('snapshotMs'),issueTotalMs:sum('issueMs'),fenceWaitTotalMs:sum('fenceWaitMs'),pixelCopyTotalMs:sum('pixelCopyMs'),blobCallbackTotalMs:sum('blobCallbackMs'),serializeTotalMs:sum('serializeMs'),poseMedianMs:median(metrics.map(m=>m.poseMs)),
       submitMedianMs:median(metrics.map(m=>m.submitMs)),readbackAndWebpMedianMs:median(metrics.map(m=>m.readbackMs)),
       rasterGpuMedianMs:measureGpu?median(metrics.map(m=>m.rasterGpuMs).filter(Number.isFinite)):null,contactMax:Math.max(...metrics.map(m=>m.contact)),

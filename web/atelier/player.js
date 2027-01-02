@@ -22,7 +22,7 @@ export async function createAtelier(plan=sample,options={}){
     const {WebGPURenderer}=await import('three/webgpu');
     renderer=new WebGPURenderer({antialias:!economy,alpha:false});
     await renderer.init();
-  }else renderer=new T.WebGLRenderer({antialias:!economy,preserveDrawingBuffer:true,alpha:false});
+  }else renderer=new T.WebGLRenderer({antialias:!economy,preserveDrawingBuffer:!options.immediateExport,alpha:false});
   renderer.setSize(width,height,false);renderer.setPixelRatio(1);
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.NoToneMapping;
   renderer.shadowMap.enabled=!economy;renderer.shadowMap.type=T.PCFShadowMap;
@@ -69,6 +69,19 @@ export async function createAtelier(plan=sample,options={}){
       renderer:glInfo?context.getParameter(glInfo.UNMASKED_RENDERER_WEBGL):null,maxTexture:renderer.capabilities.maxTextureSize};
   }
   const measurement=context?.getExtension?.('EXT_disjoint_timer_query_webgl2');
+  // Submission-only pass metrics: no blocking query or readback. Three resets
+  // renderer.info after shadows by default, so capture their counts separately.
+  let shadowSubmitMs=0,shadowCalls=0,shadowTriangles=0;
+  if(backend==='webgl'){
+    const drawShadow=renderer.shadowMap.render;
+    renderer.shadowMap.render=function(...args){
+      const start=performance.now(),stats=renderer.info.render;
+      const calls=stats.calls,triangles=stats.triangles;
+      drawShadow.apply(this,args);
+      shadowSubmitMs=performance.now()-start;
+      shadowCalls=stats.calls-calls;shadowTriangles=stats.triangles-triangles;
+    };
+  }
   let gpuPending=null, gpuMs=null;
   const digest={lastShot:-1};
   function render(frame,{capture=true,mouth=0,measureGpu=false,type='image/webp',quality=.92}={}){
@@ -162,13 +175,14 @@ export async function createAtelier(plan=sample,options={}){
         context.beginQuery(measurement.TIME_ELAPSED_EXT,gpuPending);
       }else measureGpu=false;
     }
+    shadowSubmitMs=shadowCalls=shadowTriangles=0;
     renderer.render(scene,camera);
     if(measurement&&measureGpu)context.endQuery(measurement.TIME_ELAPSED_EXT);
     const submitted=performance.now();
     const image=capture?canvas.toDataURL(type,quality):null;
     const captured=performance.now();
     return {image,contact,poseMs:posed-t,submitMs:submitted-posed,readbackMs:captured-submitted,
-      rasterGpuMs:gpuMs,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
+      rasterGpuMs:gpuMs,shadowSubmitMs,sceneSubmitMs:Math.max(0,submitted-posed-shadowSubmitMs),shadowCalls,shadowTriangles,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles};
   }
   // Snapshot each rendered frame before drawing the next one, while Chromium
   // encodes earlier snapshots asynchronously. Keep the queue strictly bounded.
@@ -189,13 +203,24 @@ export async function createAtelier(plan=sample,options={}){
           const slot=reader.issue();
           slots.push({slot,data,issueMs:performance.now()-issuing});
         }
-        const items=[];
+        reader.flush();
+        // Queue encoding after each readback; do not serialize GPU waiting
+        // behind the JPEG callback. Canvas.toBlob snapshots at invocation.
         for(const {slot,data,issueMs} of slots){
-          const result=await reader.collect(slot,type,quality);
-          items.push({...data,...result,issueMs,readbackMs:issueMs+result.fenceWaitMs+result.pixelCopyMs+result.snapshotMs+result.blobCallbackMs});
+          const {encoded}=await reader.snapshot(slot,type,quality);
+          pending.push(encoded.then(result=>({result,data,issueMs})));
         }
+        const items=(await Promise.all(pending)).map(({result,data,issueMs})=>{
+          if(result.error)throw result.error;
+          const value=result.value;
+          return {...data,...value,issueMs,readbackMs:issueMs+value.fenceWaitMs+value.pixelCopyMs+value.snapshotMs+value.blobCallbackMs};
+        });
         return {items,elapsedMs:performance.now()-started};
-      }finally{reader.dispose();}
+      }catch(error){
+        reader.dispose();pixelReader=undefined;
+        await Promise.allSettled(pending);
+        throw error;
+      }
     }
     try{
       for(const {frame,mouth} of requests){

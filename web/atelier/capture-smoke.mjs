@@ -30,8 +30,25 @@ try{
     try{await engine.captureBatch(requests.slice(0,1),{type:"image/png"});}catch{rejectedFormat=true;}
     let oversized=false;
     try{await engine.captureBatch(requests.slice(0,9));}catch{oversized=true;}
-    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized,jpegValid,rejectedFormat,pboExact};
+    engine.dispose();
+    // Compare like-for-like fresh WebGL contexts using the same PBO sequence.
+    // A separate context with preservation enabled also differs from the
+    // synchronous reference at a cut; the existing same-context checks above
+    // still enforce exact agreement with the synchronous canvas.
+    const freshOptions={architecture:'hybrid',width:720,height:1280,economy:false,backend:'webgl'};
+    await window.Atelier.create(plan,freshOptions);
+    const referenceEngine=window.atelier, reference=[];
+    for(let i=0;i<requests.length;i+=8)reference.push(...(await referenceEngine.captureBatch(requests.slice(i,i+8),{method:'pbo'})).items.map(x=>x.image));
+    referenceEngine.dispose();
+    await window.Atelier.create(plan,{...freshOptions,headlessCapture:true,immediateExport:true});
+    const exportEngine=window.atelier, detached=[];
+    for(let i=0;i<requests.length;i+=8)detached.push(...(await exportEngine.captureBatch(requests.slice(i,i+8),{method:'pbo'})).items.map(x=>x.image));
+    const detachedExact=detached.every((x,i)=>x===reference[i]);
+    const reverse=await exportEngine.captureBatch([requests[2],requests[0]],{method:'pbo'});
+    const seekExact=reverse.items[0].image===reference[2]&&reverse.items[1].image===reference[0];
+    exportEngine.dispose();
+    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized,jpegValid,rejectedFormat,pboExact,detachedExact,seekExact};
   },plan);
-  assert.deepEqual(result,{count:12,identical:true,oversized:true,jpegValid:true,rejectedFormat:true,pboExact:true});
+  assert.deepEqual(result,{count:12,identical:true,oversized:true,jpegValid:true,rejectedFormat:true,pboExact:true,detachedExact:true,seekExact:true});
   console.log('PASS: 12 complete 720p WebP frames, byte-identical and ordered; oversized batch refused.');
 }finally{await browser?.close();await server.close();}

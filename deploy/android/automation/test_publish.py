@@ -77,14 +77,17 @@ class GateTests(unittest.TestCase):
                 else:
                     with self.assertRaises(RuntimeError):p.verify_approval({"approval_run":200},"fixture")
 
-    def test_native_38_gates_require_exact_owner_commit_and_all_native_jobs(self):
+    def test_native_38_and_39_gates_require_exact_owner_commit_and_all_native_jobs(self):
         commit="a"*40
-        for variant in ("valid","wrong_commit","wrong_path","wrong_code","wrong_owner","wrong_channel","failed_compile","failed_upgrade","failed_editor","failed_emulator","expired"):
+        for variant in ("valid","valid39","wrong_name39","wrong_code39","wrong_commit","wrong_path","wrong_code","wrong_owner","wrong_channel","failed_compile","failed_upgrade","failed_editor","failed_emulator","expired"):
             with self.subTest(variant=variant):
                 def api(path,token):
                     base={"head_sha":commit,"head_branch":"main","head_repository":{"full_name":p.REPO}}
                     if path=="/actions/runs/200":
                         title="Publicar Android PUBLICAR experimental 0.1.6-native 38 100"
+                        if variant in ("valid39","wrong_code39"):title=title.replace("0.1.6-native 38","0.1.7-native 39")
+                        if variant=="wrong_code39":title=title.replace("39 100","38 100")
+                        if variant=="wrong_name39":title=title.replace("0.1.6-native 38","0.1.8-native 39")
                         if variant=="wrong_code":title=title.replace("38 100","39 100")
                         if variant=="wrong_channel":title=title.replace("experimental","stable")
                         return dict(base,path=".github/workflows/android-publish-approved.yml",event="workflow_dispatch",display_title=title,actor={"login":p.OWNER},triggering_actor={"login":"other" if variant=="wrong_owner" else p.OWNER},status="in_progress")
@@ -98,9 +101,10 @@ class GateTests(unittest.TestCase):
                         return {"artifacts":[{"name":"native-current-unsigned","id":999,"expired":variant=="expired","size_in_bytes":1234,"digest":"sha256:"+"c"*64}]}
                     raise AssertionError(path)
                 with patch.object(p,"api",side_effect=api):
-                    if variant=="valid":
+                    if variant in ("valid","valid39"):
                         approval,artifact=p.verify_approval({"approval_run":200},"fixture")
-                        self.assertEqual((approval["commit"],approval["versionCode"],artifact["id"]),(commit,38,999))
+                        version,code=("0.1.7-native",39) if variant=="valid39" else ("0.1.6-native",38)
+                        self.assertEqual((approval["commit"],approval["versionName"],approval["versionCode"],artifact["id"]),(commit,version,code,999))
                     else:
                         with self.assertRaises(RuntimeError):p.verify_approval({"approval_run":200},"fixture")
     def test_previous_manifest_rejects_tampering_and_other_channel(self):

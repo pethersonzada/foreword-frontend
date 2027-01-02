@@ -100,10 +100,11 @@ def verify_approval(req,token):
     # GitHub computes this title from the fixed workflow's validated inputs.
     # Bind the exact request to the authenticated workflow run, never to SSH caller data.
     title=re.fullmatch(r"Publicar Android PUBLICAR experimental (0\.1\.0-exp\.([1-9][0-9]{0,9})) ([1-9][0-9]{0,9}) ([1-9][0-9]{0,15})",a.get("display_title",""))
-    native=re.fullmatch(r"Publicar Android PUBLICAR experimental (0\.1\.6-native) (38) ([1-9][0-9]{0,15})",a.get("display_title",""))
+    native=re.fullmatch(r"Publicar Android PUBLICAR experimental (0\.1\.[67]-native) (3[89]) ([1-9][0-9]{0,15})",a.get("display_title",""))
     require(title is not None or native is not None,"Invalid publication inputs")
     if native is not None:
         name,code,run_id=native.groups()
+        require((name,code) in {("0.1.6-native","38"),("0.1.7-native","39")},"Invalid native version or code")
     else:
         name,version_code,code,run_id=title.groups()
         require(version_code==code and int(code)<2100000000,"Invalid version or code")
@@ -114,7 +115,7 @@ def verify_approval(req,token):
         require(any(j["name"]==job and j["conclusion"]=="success" for j in gate_jobs),"Missing publication gate "+job)
     build=api("/actions/runs/"+str(approval["run_id"]),token)
     if native is not None:
-        # Native 38 is bound to the exact owner-approved main commit and all native gates.
+        # Native 38 and 39 are bound to the exact owner-approved main commit and all native gates.
         provenance(build,approval["commit"],".github/workflows/native-android-ui.yml")
         require(build["status"]=="completed" and build["conclusion"]=="success","Native Android workflow not approved")
         jobs=api("/actions/runs/"+str(approval["run_id"])+"/jobs?per_page=100",token)["jobs"]

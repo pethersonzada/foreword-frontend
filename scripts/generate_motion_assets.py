@@ -63,29 +63,15 @@ def png(im):
 def assets():
     out={}
     def add(path, data):out[path]=data.encode() if isinstance(data,str) else data
-    add(ANDROID/"drawable/avc_motion_foreground.xml",vector())
-    add(ANDROID/"drawable/avc_motion_monochrome.xml",vector(mask=True))
-    add(ANDROID/"drawable/avc_launcher.xml",vector(background=True,width=48,viewport=72))
-    add(ANDROID/"drawable/avc_motion_background.xml",f'<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="{bg}"/></shape>\n')
-    for api in [26,33]:
-        xml='<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@drawable/avc_motion_background"/><foreground android:drawable="@drawable/avc_motion_foreground"/>'
-        if api==33:xml+='<monochrome android:drawable="@drawable/avc_motion_monochrome"/>'
-        xml+='</adaptive-icon>\n'
-        for name in ["ic_launcher","ic_launcher_round"]:add(ANDROID/f"mipmap-anydpi-v{api}/{name}.xml",xml)
-    for density,size in [("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)]:
-        for name,mask in [("ic_launcher","square"),("ic_launcher_round","circle")]:
-            add(ANDROID/f"mipmap-{density}/{name}.png",png(image(size,72,mask)))
-    add(ANDROID/"drawable/avc_splash.xml",f'<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@drawable/avc_motion_background"/><item android:width="108dp" android:height="108dp" android:gravity="center" android:drawable="@drawable/avc_motion_foreground"/></layer-list>\n')
-    theme='<resources><style name="Theme.AVC" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@drawable/avc_splash</item></style></resources>\n'
-    add(ANDROID/"values/motion_theme.xml",theme)
-    add(ANDROID/"values-v31/motion_theme.xml",f'<resources><style name="Theme.AVC" parent="android:style/Theme.Material.Light.NoActionBar"><item name="android:windowBackground">{bg}</item><item name="android:windowSplashScreenBackground">{bg}</item><item name="android:windowSplashScreenAnimatedIcon">@drawable/avc_motion_foreground</item></style></resources>\n')
-    add(WEB/"motion.svg",SOURCE.read_bytes())
+    # The historical Motion artwork is web-only. Android derives its current identity
+    # from generate_foreword_android_assets.py.
+    add(WEB/"motion.svg",SOURCE.read_bytes().replace(b"<title>AVC Motion</title>", b"<title>Foreword Motion</title>"))
     for n in (192,512):
         add(WEB/f"icons/avc-{n}.png",png(image(n,84)))
         add(WEB/f"icons/avc-maskable-{n}.png",png(image(n,108)))
-    add(WEB/"icons/apple-touch-icon.png",png(image(180,84)))
-    ico=io.BytesIO();image(48,84).save(ico,format="ICO",sizes=[(16,16),(32,32),(48,48)]);add(WEB/"favicon.ico",ico.getvalue())
-    add(WEB/"manifest.webmanifest",json.dumps({"id":"/studio.html","name":"Foreword","short_name":"AVC","start_url":"/studio.html","scope":"/","display":"standalone","theme_color":bg,"background_color":bg,"icons":[{"src":f"/icons/avc{'-maskable' if purpose=='maskable' else ''}-{n}.png","sizes":f"{n}x{n}","type":"image/png","purpose":purpose} for purpose in ("any","maskable") for n in (192,512)]},indent=2)+"\n")
+    # Active favicon and apple-touch-icon belong to Foreword; do not overwrite them.
+    # The current web manifest is maintained by the Foreword rebranding.
+    # Do not regenerate it from the old AVC assets.
     # Real generated preview, not screenshots from an emulator.
     preview=Image.new("RGB",(840,300),"#111016");d=ImageDraw.Draw(preview)
     for i,(mask,label) in enumerate([("circle","Circular"),("rounded","Arredondado"),("square","Quadrado"),("squircle","Squircle")]):

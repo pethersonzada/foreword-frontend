@@ -4,6 +4,8 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.petherson.avc.platform.NativeUpdateClient
@@ -137,5 +139,92 @@ class NativeUpdateTest {
             try { client.check() } catch (_: IllegalStateException) { rejected=true }
             assertTrue("Preview must never contact production update service",rejected)
         } finally { prefs.edit().clear().commit() }
+    }
+
+    @Test fun installerCallbackWaitsForVisibleActivityAndRejectsForeignTarget() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val prefs = context.getSharedPreferences("avc_updates_v1", Context.MODE_PRIVATE)
+        val id = 8438
+        fun callback(session: Int, target: android.content.Intent) = android.content.Intent(
+            com.petherson.avc.platform.NativeUpdateConfirmation.ACTION
+        ).putExtra("sessionId", session)
+            .putExtra(android.content.pm.PackageInstaller.EXTRA_SESSION_ID, session)
+            .putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION)
+            .putExtra(android.content.Intent.EXTRA_INTENT, target)
+        val receiver = com.petherson.avc.platform.NativeUpdateStatusReceiver()
+        val confirmation = com.petherson.avc.platform.NativeUpdateConfirmation
+        val target = android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+        val resolved = target.resolveActivityInfo(context.packageManager, 0)
+        assertNotNull("System Settings must be available in the emulator", resolved)
+        fun clearFixtureSession() {
+            instrumentation.runOnMainSync {
+                receiver.onReceive(context, android.content.Intent(confirmation.ACTION).putExtra("sessionId", id)
+                    .putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED))
+            }
+            assertTrue(prefs.edit().remove("pendingSession").commit())
+            assertNull("No installer confirmation may remain pending", confirmation.pendingSession.value)
+            assertFalse("No simulated installer session may remain", prefs.contains("pendingSession"))
+        }
+        prefs.edit().putInt("pendingSession", id).commit()
+        try {
+            instrumentation.runOnMainSync {
+                receiver.onReceive(context, callback(id + 1, target))
+                assertNull(confirmation.pendingSession.value)
+                receiver.onReceive(context, callback(id, android.content.Intent(context, MainActivity::class.java)))
+                assertNull(confirmation.pendingSession.value)
+                receiver.onReceive(context, callback(id, target))
+                assertEquals(id, confirmation.pendingSession.value)
+                receiver.onReceive(context, android.content.Intent(confirmation.ACTION).putExtra("sessionId", id)
+                    .putExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED))
+                assertNull(confirmation.pendingSession.value)
+            }
+            // In the foreground, the real MainActivity consumes the confirmation without a
+            // background activity launch or minimizing Foreword.
+            prefs.edit().putInt("pendingSession", id).commit()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                try {
+                    instrumentation.runOnMainSync { receiver.onReceive(context, callback(id, target)) }
+                    val deadline = android.os.SystemClock.uptimeMillis() + 10000
+                    var topPackage: String? = null
+                    while (android.os.SystemClock.uptimeMillis() < deadline) {
+                        topPackage = instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()
+                        if (topPackage == resolved!!.packageName) break
+                        android.os.SystemClock.sleep(100)
+                    }
+                    assertEquals(resolved!!.packageName, topPackage)
+                    assertNull("Confirmation must be consumed once", confirmation.pendingSession.value)
+                } finally {
+                    // Cancel the fixture even if an assertion failed, before restoring the app.
+                    try {
+                        clearFixtureSession()
+                    } finally {
+                        instrumentation.waitForIdleSync()
+                        val returnDeadline = android.os.SystemClock.uptimeMillis() + 10000
+                        var backRequested = false
+                        var restored = false
+                        while (android.os.SystemClock.uptimeMillis() < returnDeadline) {
+                            val foreground = instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()
+                            if (!backRequested && foreground == resolved!!.packageName) {
+                                assertTrue("System Settings must accept Back",
+                                    instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                                backRequested = true
+                            }
+                            if (scenario.state == Lifecycle.State.RESUMED) {
+                                scenario.onActivity { activity ->
+                                    restored = activity.lifecycle.currentState == Lifecycle.State.RESUMED &&
+                                        activity.hasWindowFocus()
+                                }
+                                if (restored) break
+                            }
+                            android.os.SystemClock.sleep(100)
+                        }
+                        assertTrue("MainActivity must regain RESUMED and window focus before closing the scenario", restored)
+                        instrumentation.waitForIdleSync()
+                    }
+                }
+            }
+        } finally {
+            clearFixtureSession()
+        }
     }
 }

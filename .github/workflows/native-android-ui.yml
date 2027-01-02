@@ -2,10 +2,10 @@ name: Native Android UI (no publication)
 on:
   push:
     branches: [main]
-    paths: ['apps/android/**','infra/ci/**','web/atelier/**','atelier-tools/**','web/package*.json','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**']
+    paths: ['apps/android/**','infra/ci/**','web/atelier/**','atelier-tools/**','web/package*.json','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**','scripts/*motion_assets.py','scripts/generate_foreword_android_assets.py','web/public/icons/foreword-dark.svg']
   pull_request:
     branches: [main]
-    paths: ['apps/android/**','infra/ci/**','web/atelier/**','atelier-tools/**','web/package*.json','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**']
+    paths: ['apps/android/**','infra/ci/**','web/atelier/**','atelier-tools/**','web/package*.json','.github/workflows/native-android-ui.yml','.github/workflows/android-publish-approved.yml','deploy/android/automation/**','scripts/*motion_assets.py','scripts/generate_foreword_android_assets.py','web/public/icons/foreword-dark.svg']
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Verificar recursos Android da marca Foreword
+        run: python3 scripts/check_motion_assets.py
       - name: Android SDK 35
         run: bash infra/ci/setup-sdk.sh "platforms;android-35" "build-tools;35.0.0" "platform-tools"
       - name: Restore exact Gradle dependency cache

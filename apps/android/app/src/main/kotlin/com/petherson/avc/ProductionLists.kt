@@ -2,6 +2,7 @@ package com.petherson.avc
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -432,6 +434,8 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
     var remove by remember{mutableStateOf(false)}
     var message by remember{mutableStateOf<String?>(null)}
     val scope=rememberCoroutineScope()
+    val providerFocus=LocalFocusManager.current
+    val providerKeyboard=LocalSoftwareKeyboardController.current
     Column(Modifier.fillMaxWidth().padding(vertical=8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=MaterialTheme.shapes.small,modifier=Modifier.size(44.dp)) {
@@ -448,7 +452,11 @@ private fun ProviderEditor(api: ProductionRepository,provider: ProviderState,ref
                 OutlinedTextField(keyValue,{keyValue=it},Modifier.fillMaxWidth(),
                     label={Text(if(provider.configured)"Nova chave (opcional)" else "Chave de API")},
                     singleLine=true,visualTransformation=PasswordVisualTransformation(),
-                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
+                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password,imeAction=ImeAction.Done),
+                    keyboardActions=KeyboardActions(onDone={
+                        providerFocus.clearFocus()
+                        providerKeyboard?.hide()
+                    }))
                 Text("Modelos disponíveis",style=MaterialTheme.typography.titleMedium)
                 if(unavailableModels.isNotEmpty())Text("Modelos antigos não estão mais disponíveis. Salve a configuração para remover essas seleções.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
                 Text("Selecione até dois modelos autorizados. Desmarcar todos desativa o provedor, sem apagar a chave salva.",style=MaterialTheme.typography.bodySmall)

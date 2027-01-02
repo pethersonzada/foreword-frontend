@@ -47,8 +47,31 @@ try{
     const reverse=await exportEngine.captureBatch([requests[2],requests[0]],{method:'pbo'});
     const seekExact=reverse.items[0].image===reference[2]&&reverse.items[1].image===reference[0];
     exportEngine.dispose();
-    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized,jpegValid,rejectedFormat,pboExact,detachedExact,seekExact};
+    // Retain the original MSAA equality checks and separately verify the
+    // single-sample export, without treating an MSAA image as byte-identical.
+    await window.Atelier.create(plan,{...freshOptions,antialias:false});
+    const singleReference=window.atelier;
+    const singleImages=requests.map(({frame,mouth})=>singleReference.render(frame,{mouth}).image);
+    const singlePbo=await singleReference.captureBatch(requests.slice(0,8),{method:'pbo'});
+    const singlePboExact=singlePbo.items.every((x,i)=>x.image===singleImages[i]);
+    const singleJpeg=await singleReference.captureBatch(requests.slice(0,4),{type:'image/jpeg',quality:.92});
+    const singleJpegPbo=await singleReference.captureBatch(requests.slice(0,4),{type:'image/jpeg',quality:.92,method:'pbo'});
+    const singleJpegExact=singleJpeg.items.every((x,i)=>x.image===singleJpegPbo.items[i].image);
+    singleReference.dispose();
+    await window.Atelier.create(plan,{...freshOptions,antialias:false});
+    const freshSingleEngine=window.atelier, freshSingle=[];
+    for(let i=0;i<requests.length;i+=8)freshSingle.push(...(await freshSingleEngine.captureBatch(requests.slice(i,i+8),{method:'pbo'})).items.map(x=>x.image));
+    freshSingleEngine.dispose();
+    await window.Atelier.create(plan,{...freshOptions,antialias:false,headlessCapture:true,immediateExport:true});
+    const singleExport=window.atelier, singleDetached=[];
+    for(let i=0;i<requests.length;i+=8)singleDetached.push(...(await singleExport.captureBatch(requests.slice(i,i+8),{method:'pbo'})).items.map(x=>x.image));
+    const singleDetachedExact=singleDetached.every((x,i)=>x===freshSingle[i]);
+    const singleSeek=await singleExport.captureBatch([requests[2],requests[0]],{method:'pbo'});
+    const singleSeekExact=singleSeek.items[0].image===freshSingle[2]&&singleSeek.items[1].image===freshSingle[0];
+    const singleAntialiasDisabled=singleExport.identification.antialias===false;
+    singleExport.dispose();
+    return {count:after.length,identical:before.every((x,i)=>x===after[i]),oversized,jpegValid,rejectedFormat,pboExact,detachedExact,seekExact,singlePboExact,singleJpegExact,singleDetachedExact,singleSeekExact,singleAntialiasDisabled};
   },plan);
-  assert.deepEqual(result,{count:12,identical:true,oversized:true,jpegValid:true,rejectedFormat:true,pboExact:true,detachedExact:true,seekExact:true});
+  assert.deepEqual(result,{count:12,identical:true,oversized:true,jpegValid:true,rejectedFormat:true,pboExact:true,detachedExact:true,seekExact:true,singlePboExact:true,singleJpegExact:true,singleDetachedExact:true,singleSeekExact:true,singleAntialiasDisabled:true});
   console.log('PASS: 12 complete 720p WebP frames, byte-identical and ordered; oversized batch refused.');
 }finally{await browser?.close();await server.close();}

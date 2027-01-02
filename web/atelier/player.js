@@ -22,7 +22,7 @@ export async function createAtelier(plan=sample,options={}){
     const {WebGPURenderer}=await import('three/webgpu');
     renderer=new WebGPURenderer({antialias:!economy,alpha:false});
     await renderer.init();
-  }else renderer=new T.WebGLRenderer({antialias:!economy,preserveDrawingBuffer:!options.immediateExport,alpha:false});
+  }else renderer=new T.WebGLRenderer({antialias:!economy&&options.antialias!==false,preserveDrawingBuffer:!options.immediateExport,alpha:false});
   renderer.setSize(width,height,false);renderer.setPixelRatio(1);
   renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.NoToneMapping;
   renderer.shadowMap.enabled=!economy;renderer.shadowMap.type=T.PCFShadowMap;
@@ -66,7 +66,7 @@ export async function createAtelier(plan=sample,options={}){
   }else{
     const glInfo=context.getExtension('WEBGL_debug_renderer_info');
     identification={backend:'webgl2',vendor:glInfo?context.getParameter(glInfo.UNMASKED_VENDOR_WEBGL):null,
-      renderer:glInfo?context.getParameter(glInfo.UNMASKED_RENDERER_WEBGL):null,maxTexture:renderer.capabilities.maxTextureSize};
+      renderer:glInfo?context.getParameter(glInfo.UNMASKED_RENDERER_WEBGL):null,antialias:context.getContextAttributes().antialias,maxTexture:renderer.capabilities.maxTextureSize};
   }
   const measurement=context?.getExtension?.('EXT_disjoint_timer_query_webgl2');
   // Submission-only pass metrics: no blocking query or readback. Three resets
@@ -134,7 +134,9 @@ export async function createAtelier(plan=sample,options={}){
       }
       positions.set(id,object.position.toArray());
     }
-    if(!positions.has('lantern'))practical.intensity=0;
+    // Exclude the inactive point light from Lambert shader variants.
+    practical.visible=positions.has('lantern');
+    if(!practical.visible)practical.intensity=0;
     for(const track of shot.cast)positions.set(track.id,locate(track,u));
     const focal=positions.get(shot.focus);
     const person=cast.has(shot.focus);

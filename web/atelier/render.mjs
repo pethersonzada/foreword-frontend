@@ -46,7 +46,12 @@ try{
     await page.goto('http://127.0.0.1:'+port+'/atelier/index.html');
     await page.waitForFunction(()=>Boolean(window.Atelier));
     const immediateExport=!measureGpu&&captureMethod==='pbo';
-    const options={architecture,width,height,headlessCapture:process.env.ATELIER_HEADLESS_CAPTURE===undefined?immediateExport:process.env.ATELIER_HEADLESS_CAPTURE==='1',economy:process.env.ATELIER_ECONOMY==='1',backend:process.env.ATELIER_BACKEND??'webgl',immediateExport};
+    // Software rasterization pays the full MSAA cost on the CPU. Only the
+    // detached PBO export uses single-sample rasterization; preview and GPU
+    // exports retain antialiasing, the Cinema resolution and PCF shadows.
+    const headlessCapture=process.env.ATELIER_HEADLESS_CAPTURE===undefined?immediateExport:process.env.ATELIER_HEADLESS_CAPTURE==='1';
+    const softwareExport=architecture==='hybrid'&&width===720&&immediateExport&&headlessCapture&&process.env.ATELIER_GPU!=='1';
+    const options={architecture,width,height,antialias:!softwareExport,headlessCapture,economy:process.env.ATELIER_ECONOMY==='1',backend:process.env.ATELIER_BACKEND??'webgl',immediateExport};
     const launch=await page.evaluate(([project,options])=>window.Atelier.create(project,options),[source,options]);
     assert.equal(launch.length,plan.frames);
     if(process.env.ATELIER_GPU==='1'){
